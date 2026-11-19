@@ -357,8 +357,9 @@ export function useBeatmapDiscovery(defaultNoVideo = false) {
   useEffect(() => {
     let cancelled = false;
 
-    const run = async () => {
+    const timer = setTimeout(async () => {
       try {
+        setLoading(true);
         if (desktop) {
           const res = await BeatmapService.search({
             query: filter.query,
@@ -388,10 +389,13 @@ export function useBeatmapDiscovery(defaultNoVideo = false) {
               artist: r.artist,
               creator: r.creator,
               status: r.status,
-              bpm: r.bpm,
+              bpm: r.bpm || (r.beatmaps?.[0]?.bpm ?? 0),
               coverUrl: `https://assets.ppy.sh/beatmaps/${r.id}/covers/card.jpg`,
               previewUrl: `https://b.ppy.sh/preview/${r.id}.mp3`,
               hasVideo: Boolean(r.video),
+              favourites: r.favourites ?? r.favourite_count ?? 0,
+              playCount: r.playCount ?? r.play_count ?? 0,
+              date: r.date ?? "",
               difficulties: (r.beatmaps || []).map((b: any) => ({
                 id: b.id,
                 version: b.version,
@@ -410,13 +414,16 @@ export function useBeatmapDiscovery(defaultNoVideo = false) {
         }
       } catch {
         // ignore
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
-    };
-
-    run();
+    }, 250);
 
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [desktop, filter]);
 

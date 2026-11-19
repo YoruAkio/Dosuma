@@ -53,7 +53,7 @@ function useVirtualGrid<T>({
   items,
   containerRef,
   rowHeight = 128,
-  overscan = 4,
+  overscan = 2,
 }: {
   items: T[];
   containerRef: React.RefObject<HTMLDivElement | null>;
@@ -252,11 +252,29 @@ export function DiscoveryPage({
     items: beatmaps,
     containerRef: scrollContainerRef,
     rowHeight: 128,
-    overscan: 4,
+    overscan: 2,
   });
+
+  // Lifted difficulty drawer state: only 1 card drawer open at a time, 0 reflow of siblings
+  const [openDiffsSetId, setOpenDiffsSetId] = useState<number | null>(null);
+
+  const handleOpenDiffs = useCallback((id: number) => {
+    setOpenDiffsSetId(id);
+  }, []);
+
+  const handleCloseDiffs = useCallback((id: number) => {
+    setOpenDiffsSetId((curr) => (curr === id ? null : curr));
+  }, []);
 
   return (
     <div className="flex flex-col h-full overflow-hidden p-6 gap-4">
+      {/* Hardware-accelerated CSS keyframes for difficulty drawer */}
+      <style>{`
+        @keyframes dosumaDrawerIn {
+          from { opacity: 0; transform: translateY(-4px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+      `}</style>
       {/* Search Header Bar */}
       <div className="flex flex-col gap-3 shrink-0">
         <div className="flex items-center gap-3">
@@ -446,33 +464,40 @@ export function DiscoveryPage({
           </div>
         ) : (
           <div className="relative w-full pb-36" style={{ height: totalHeight }}>
-            {visibleRows.map((row) => (
-              <div
-                key={row.rowIndex}
-                className={`absolute left-0 right-0 grid gap-3.5 hover:z-50 has-[[data-diffs-open='true']]:z-50 ${
-                  columns === 3 ? "grid-cols-3" : columns === 2 ? "grid-cols-2" : "grid-cols-1"
-                }`}
-                style={{
-                  top: row.top,
-                  height: 114,
-                }}
-              >
-                {row.rowItems.map((set) => (
-                  <BeatmapCard
-                    key={set.id}
-                    set={set}
-                    theme={theme}
-                    isPlaying={playingSetId === set.id}
-                    isDownloading={downloadingSetIds.has(set.id)}
-                    isFav={favoriteIds.has(set.id)}
-                    noVideo={filter.noVideo}
-                    onTogglePlay={onTogglePlay}
-                    onToggleFavorite={toggleFavorite}
-                    onDownload={onDownload}
-                  />
-                ))}
-              </div>
-            ))}
+            {visibleRows.map((row) => {
+              const isRowActive = row.rowItems.some((s) => s.id === openDiffsSetId);
+              return (
+                <div
+                  key={row.rowIndex}
+                  className={`absolute left-0 right-0 grid gap-3.5 hover:z-50 ${
+                    columns === 3 ? "grid-cols-3" : columns === 2 ? "grid-cols-2" : "grid-cols-1"
+                  }`}
+                  style={{
+                    top: row.top,
+                    height: 114,
+                    zIndex: isRowActive ? 50 : undefined,
+                  }}
+                >
+                  {row.rowItems.map((set) => (
+                    <BeatmapCard
+                      key={set.id}
+                      set={set}
+                      theme={theme}
+                      showDiffs={openDiffsSetId === set.id}
+                      onOpenDiffs={handleOpenDiffs}
+                      onCloseDiffs={handleCloseDiffs}
+                      isPlaying={playingSetId === set.id}
+                      isDownloading={downloadingSetIds.has(set.id)}
+                      isFav={favoriteIds.has(set.id)}
+                      noVideo={filter.noVideo}
+                      onTogglePlay={onTogglePlay}
+                      onToggleFavorite={toggleFavorite}
+                      onDownload={onDownload}
+                    />
+                  ))}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
@@ -485,6 +510,9 @@ const BeatmapCard = memo(
   function BeatmapCard({
     set,
     theme,
+    showDiffs,
+    onOpenDiffs,
+    onCloseDiffs,
     isPlaying,
     isDownloading,
     isFav,
@@ -495,6 +523,9 @@ const BeatmapCard = memo(
   }: {
     set: BeatmapsetItem;
     theme: Theme;
+    showDiffs: boolean;
+    onOpenDiffs: (id: number) => void;
+    onCloseDiffs: (id: number) => void;
     isPlaying: boolean;
     isDownloading: boolean;
     isFav: boolean;
@@ -504,12 +535,11 @@ const BeatmapCard = memo(
     onDownload: (set: BeatmapsetItem, noVideo: boolean) => void;
   }) {
     const [isHovered, setIsHovered] = useState(false);
-    const [showDiffs, setShowDiffs] = useState(false);
 
     // Auto-close EVERYTHING when mouse leaves the card (or its floating drawer)
     const handleCardMouseLeave = () => {
       setIsHovered(false);
-      setShowDiffs(false);
+      onCloseDiffs(set.id);
     };
 
     const diffs = set.difficulties || [];
@@ -527,14 +557,13 @@ const BeatmapCard = memo(
 
     return (
       <div
-        data-diffs-open={showDiffs}
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={handleCardMouseLeave}
         className={`relative select-none ${showDiffs ? "z-50" : isHovered ? "z-30" : "z-10"}`}
       >
         {/* Outer Container (Bottom background using theme.card, forms the right dock lip) */}
         <div
-          className={`relative flex items-stretch h-[114px] transition-all duration-150 ${
+          className={`relative flex items-stretch h-[114px] transition-shadow duration-150 ${
             showDiffs
               ? "rounded-t-2xl rounded-b-none shadow-2xl"
               : "rounded-2xl shadow-xs hover:shadow-lg"
@@ -685,8 +714,8 @@ const BeatmapCard = memo(
 
                 {/* Official osu! Mode Icon + Difficulty Pills Row (Hover to open floating drawer) */}
                 <div
-                  onMouseEnter={() => setShowDiffs(true)}
-                  onClick={() => setShowDiffs((prev) => !prev)}
+                  onMouseEnter={() => onOpenDiffs(set.id)}
+                  onClick={() => (showDiffs ? onCloseDiffs(set.id) : onOpenDiffs(set.id))}
                   className="flex items-center gap-1.5 py-0.5 px-1.5 rounded-lg hover:bg-accent/40 transition-colors cursor-pointer"
                   title="Hover to view difficulties"
                 >
@@ -717,10 +746,10 @@ const BeatmapCard = memo(
             </div>
           </div>
 
-          {/* Right Dock Area: Small subtle gap when unhovered (w-2 / 8px), smoothly expands on hover (w-10 / 40px) */}
+          {/* Right Dock Area: w-3.5 (14px) when unhovered, expands snugly to w-8 (32px) on hover */}
           <div
-            className={`shrink-0 flex flex-col items-center justify-between py-3 rounded-r-2xl transition-[width,padding] duration-200 ease-out overflow-hidden ${
-              isHovered ? "w-10 px-1" : "w-2 px-0"
+            className={`shrink-0 flex flex-col items-center justify-between py-3 rounded-r-2xl transition-[width] duration-150 ease-out overflow-hidden ${
+              isHovered ? "w-8 px-1" : "w-3.5 px-0"
             }`}
           >
             {/* Heart Favorite Button */}
@@ -731,15 +760,15 @@ const BeatmapCard = memo(
               }}
               tabIndex={isHovered ? 0 : -1}
               aria-hidden={!isHovered}
-              className={`size-7 rounded-lg flex items-center justify-center transition-all duration-150 cursor-pointer ${
+              className={`size-6 rounded-md flex items-center justify-center transition-all duration-150 cursor-pointer ${
                 isHovered
                   ? "opacity-100 pointer-events-auto scale-100"
-                  : "opacity-0 pointer-events-none scale-90"
+                  : "opacity-0 pointer-events-none scale-75"
               } ${isFav ? "text-pink-500 bg-pink-500/15" : "hover:text-pink-400 hover:bg-accent"}`}
               style={!isFav ? { color: textMuted } : undefined}
               title={isFav ? "Favorited" : "Add to favorites"}
             >
-              <Icon name={isFav ? "heartFilled" : "heart"} size={15} />
+              <Icon name={isFav ? "heartFilled" : "heart"} size={14} />
             </button>
 
             {/* Download Button */}
@@ -751,10 +780,10 @@ const BeatmapCard = memo(
                 e.stopPropagation();
                 onDownload(set, noVideo);
               }}
-              className={`size-7 rounded-lg flex items-center justify-center transition-all duration-150 cursor-pointer disabled:opacity-50 hover:bg-accent ${
+              className={`size-6 rounded-md flex items-center justify-center transition-all duration-150 cursor-pointer disabled:opacity-50 hover:bg-accent ${
                 isHovered
                   ? "opacity-100 pointer-events-auto scale-100"
-                  : "opacity-0 pointer-events-none scale-90"
+                  : "opacity-0 pointer-events-none scale-75"
               }`}
               style={{ color: textMuted }}
               title={
@@ -767,101 +796,97 @@ const BeatmapCard = memo(
             >
               <Icon
                 name={isDownloading ? "refresh" : "download"}
-                size={16}
+                size={14}
                 className={isDownloading ? "animate-spin" : ""}
               />
             </button>
           </div>
         </div>
 
-        {/* FLOATING Difficulty Drawer - position: absolute under the main card (top-full, 0px overlap with card) */}
-        <AnimatePresence>
-          {showDiffs && (
-            <motion.div
-              initial={{ opacity: 0, y: -4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.15, ease: "easeOut" }}
-              className="absolute top-full left-0 right-0 z-50 rounded-b-2xl shadow-2xl px-4 py-3"
+        {/* FLOATING Difficulty Drawer - Pure CSS hardware-accelerated slide-in (0 Framer Motion overhead) */}
+        {showDiffs && (
+          <div
+            className="absolute top-full left-0 right-0 z-50 rounded-b-2xl shadow-2xl px-4 py-3"
+            style={{
+              background: drawerBg,
+              animation: "dosumaDrawerIn 0.12s ease-out forwards",
+            }}
+          >
+            {/* Header: Difficulties count & Date */}
+            <div
+              className="flex items-center justify-between pb-2 text-[11px] border-b mb-2"
               style={{
-                background: drawerBg,
+                color: textMuted,
+                borderColor: borderColor,
               }}
             >
-              {/* Header: Difficulties count & Date */}
-              <div
-                className="flex items-center justify-between pb-2 text-[11px] border-b mb-2"
-                style={{
-                  color: textMuted,
-                  borderColor: borderColor,
-                }}
-              >
-                <span className="font-semibold" style={{ color: theme.foreground }}>
-                  Difficulties ({diffs.length})
+              <span className="font-semibold" style={{ color: theme.foreground }}>
+                Difficulties ({diffs.length})
+              </span>
+              {set.date && (
+                <span
+                  className="text-[10px] px-2 py-0.5 rounded"
+                  style={{
+                    background: theme.muted,
+                    color: textMuted,
+                  }}
+                >
+                  {set.date}
                 </span>
-                {set.date && (
-                  <span
-                    className="text-[10px] px-2 py-0.5 rounded"
-                    style={{
-                      background: theme.muted,
-                      color: textMuted,
-                    }}
-                  >
-                    {set.date}
+              )}
+            </div>
+
+            {/* Difficulties List */}
+            <div className="flex flex-col gap-1.5 max-h-56 overflow-y-auto pr-1">
+              {diffs.map((d) => (
+                <div
+                  key={d.id}
+                  className="flex items-center gap-2.5 py-1 px-2 rounded-lg hover:bg-accent transition-colors text-xs"
+                >
+                  {/* Official osu! Mode Icon for this specific difficulty */}
+                  <span style={{ color: textMuted }}>
+                    <OsuModeIcon mode={d.mode} size={15} />
                   </span>
-                )}
-              </div>
 
-              {/* Difficulties List */}
-              <div className="flex flex-col gap-1.5 max-h-56 overflow-y-auto pr-1">
-                {diffs.map((d) => (
-                  <div
-                    key={d.id}
-                    className="flex items-center gap-2.5 py-1 px-2 rounded-lg hover:bg-accent transition-colors text-xs"
+                  {/* Star Rating Pill */}
+                  <span
+                    className="px-2 py-0.5 rounded-full font-bold text-[11px] text-black shrink-0 min-w-[52px] text-center shadow-xs"
+                    style={{ background: getStarColor(d.starRating) }}
                   >
-                    {/* Official osu! Mode Icon for this specific difficulty */}
-                    <span style={{ color: textMuted }}>
-                      <OsuModeIcon mode={d.mode} size={15} />
-                    </span>
+                    ★ {d.starRating.toFixed(2)}
+                  </span>
 
-                    {/* Star Rating Pill */}
-                    <span
-                      className="px-2 py-0.5 rounded-full font-bold text-[11px] text-black shrink-0 min-w-[52px] text-center shadow-xs"
-                      style={{ background: getStarColor(d.starRating) }}
-                    >
-                      ★ {d.starRating.toFixed(2)}
-                    </span>
+                  {/* Difficulty Name */}
+                  <span
+                    className="font-medium truncate flex-1"
+                    style={{ color: theme.foreground }}
+                    title={d.version}
+                  >
+                    {d.version}
+                  </span>
 
-                    {/* Difficulty Name */}
-                    <span
-                      className="font-medium truncate flex-1"
-                      style={{ color: theme.foreground }}
-                      title={d.version}
-                    >
-                      {d.version}
-                    </span>
-
-                    {/* Mini specs */}
-                    <div
-                      className="flex items-center gap-2 text-[10px] shrink-0"
-                      style={{ color: textMuted }}
-                    >
-                      <span>CS {d.cs.toFixed(1)}</span>
-                      <span>AR {d.ar.toFixed(1)}</span>
-                      <span>OD {d.od.toFixed(1)}</span>
-                      <span>HP {d.hp.toFixed(1)}</span>
-                    </div>
+                  {/* Mini specs */}
+                  <div
+                    className="flex items-center gap-2 text-[10px] shrink-0"
+                    style={{ color: textMuted }}
+                  >
+                    <span>CS {d.cs.toFixed(1)}</span>
+                    <span>AR {d.ar.toFixed(1)}</span>
+                    <span>OD {d.od.toFixed(1)}</span>
+                    <span>HP {d.hp.toFixed(1)}</span>
                   </div>
-                ))}
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     );
   },
   (prev, next) => {
     return (
       prev.set.id === next.set.id &&
+      prev.showDiffs === next.showDiffs &&
       prev.isPlaying === next.isPlaying &&
       prev.isDownloading === next.isDownloading &&
       prev.isFav === next.isFav &&
@@ -869,7 +894,9 @@ const BeatmapCard = memo(
       prev.theme === next.theme &&
       prev.onTogglePlay === next.onTogglePlay &&
       prev.onToggleFavorite === next.onToggleFavorite &&
-      prev.onDownload === next.onDownload
+      prev.onDownload === next.onDownload &&
+      prev.onOpenDiffs === next.onOpenDiffs &&
+      prev.onCloseDiffs === next.onCloseDiffs
     );
   },
 );

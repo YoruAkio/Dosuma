@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState, useCallback, type CSSProperties } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import {
   APP_VERSION,
@@ -197,76 +197,88 @@ export default function App() {
     }),
   );
 
-  const handleDownload = async (set: BeatmapsetItem, noVideo: boolean) => {
-    try {
-      await startDownload(set, noVideo);
-      toast.success(`Queued ${set.title}`);
-    } catch (err: any) {
-      toast.error(`Download failed: ${err?.message || err}`);
-    }
-  };
-
-  const handleDirectURI = async (raw: string) => {
-    try {
-      const parsed = await ProtocolService.parseURI(raw);
-      if (parsed.kind === "s") {
-        toast.info(`Fetching beatmapset ${parsed.id}...`);
-        const set = await BeatmapService.getBeatmapset(parsed.id);
-        await startDownload(set, settings.defaultNoVideo);
+  const handleDownload = useCallback(
+    async (set: BeatmapsetItem, noVideo: boolean) => {
+      try {
+        await startDownload(set, noVideo);
         toast.success(`Queued ${set.title}`);
-        setPage(1); // navigate to Downloads
-      } else if (parsed.kind === "b") {
-        toast.info(`Resolving difficulty ${parsed.id} to parent set...`);
-        const parentSetId = await BeatmapService.resolveBeatmap(parsed.id);
-        const set = await BeatmapService.getBeatmapset(parentSetId);
-        await startDownload(set, settings.defaultNoVideo);
-        toast.success(`Queued ${set.title}`);
-        setPage(1);
+      } catch (err: any) {
+        toast.error(`Download failed: ${err?.message || err}`);
       }
-    } catch (err: any) {
-      toast.error(`Could not parse link or ID: ${err?.message || err}`);
-    }
-  };
+    },
+    [startDownload],
+  );
 
-  const handleImport = async (setId: number) => {
-    try {
-      const ok = await importDownloadedMap(setId);
-      if (ok) {
-        toast.success("Beatmap successfully imported into osu!");
-      } else {
-        toast.error("Import failed. Make sure osu! is installed or configured.");
+  const handleDirectURI = useCallback(
+    async (raw: string) => {
+      try {
+        const parsed = await ProtocolService.parseURI(raw);
+        if (parsed.kind === "s") {
+          toast.info(`Fetching beatmapset ${parsed.id}...`);
+          const set = await BeatmapService.getBeatmapset(parsed.id);
+          await startDownload(set, settings.defaultNoVideo);
+          toast.success(`Queued ${set.title}`);
+          setPage(1); // navigate to Downloads
+        } else if (parsed.kind === "b") {
+          toast.info(`Resolving difficulty ${parsed.id} to parent set...`);
+          const parentSetId = await BeatmapService.resolveBeatmap(parsed.id);
+          const set = await BeatmapService.getBeatmapset(parentSetId);
+          await startDownload(set, settings.defaultNoVideo);
+          toast.success(`Queued ${set.title}`);
+          setPage(1);
+        }
+      } catch (err: any) {
+        toast.error(`Could not parse link or ID: ${err?.message || err}`);
       }
-    } catch (err: any) {
-      toast.error(`Import failed: ${err?.message || err}`);
-    }
-  };
+    },
+    [settings.defaultNoVideo, startDownload],
+  );
 
-  const handleRetry = async (item: DownloadItemView) => {
-    try {
-      await startDownload(
-        {
-          id: item.setId,
-          title: item.title,
-          artist: item.artist,
-          creator: item.creator,
-          coverUrl: item.coverUrl,
-          hasVideo: !item.noVideo,
-          bpm: 0,
-          previewUrl: "",
-          status: "",
-          difficulties: [],
-        },
-        item.noVideo,
-      );
-      toast.info(`Retrying download for ${item.title}`);
-    } catch (err: any) {
-      toast.error(`Retry error: ${err?.message || err}`);
-    }
-  };
+  const handleImport = useCallback(
+    async (setId: number) => {
+      try {
+        const ok = await importDownloadedMap(setId);
+        if (ok) {
+          toast.success("Beatmap successfully imported into osu!");
+        } else {
+          toast.error("Import failed. Make sure osu! is installed or configured.");
+        }
+      } catch (err: any) {
+        toast.error(`Import failed: ${err?.message || err}`);
+      }
+    },
+    [importDownloadedMap],
+  );
 
-  const handleTestOAuth = async (clientId: string, clientSecret: string) => {
+  const handleRetry = useCallback(
+    async (item: DownloadItemView) => {
+      try {
+        await startDownload(
+          {
+            id: item.setId,
+            title: item.title,
+            artist: item.artist,
+            creator: item.creator,
+            coverUrl: item.coverUrl,
+            hasVideo: !item.noVideo,
+            bpm: 0,
+            previewUrl: "",
+            status: "",
+            difficulties: [],
+          },
+          item.noVideo,
+        );
+        toast.info(`Retrying download for ${item.title}`);
+      } catch (err: any) {
+        toast.error(`Retry error: ${err?.message || err}`);
+      }
+    },
+    [startDownload],
+  );
+
+  const handleTestOAuth = useCallback(async (clientId: string, clientSecret: string) => {
     return BeatmapService.testOsuOAuth(clientId, clientSecret);
-  };
+  }, []);
 
   return (
     <MotionConfig reducedMotion="user">
