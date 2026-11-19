@@ -1,4 +1,4 @@
-import { useState, memo, useCallback } from "react";
+import { useState, useRef, useEffect, memo, useCallback } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Icon } from "./Icon";
 import { Button } from "./ui/button";
@@ -48,6 +48,139 @@ export interface DiscoveryFilter {
   noVideo: boolean;
 }
 
+// Lightweight, rock-solid virtual grid hook for silky smooth 60-120 FPS scrolling
+function useVirtualGrid<T>({
+  items,
+  containerRef,
+  rowHeight = 118,
+  overscan = 4,
+}: {
+  items: T[];
+  containerRef: React.RefObject<HTMLDivElement | null>;
+  rowHeight?: number;
+  overscan?: number;
+}) {
+  const [columns, setColumns] = useState(2);
+  const [rowRange, setRowRange] = useState<[number, number]>([0, 10]);
+
+  const stateRef = useRef({
+    columns: 2,
+    containerHeight: 800,
+    scrollTop: 0,
+    totalRows: 0,
+    rowRange: [0, 10] as [number, number],
+  });
+
+  // Responsive columns and container dimensions via ResizeObserver
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const updateDimensions = () => {
+      const width = el.clientWidth;
+      const height = el.clientHeight || 800;
+      stateRef.current.containerHeight = height;
+
+      let cols = 2;
+      if (width >= 1400) cols = 3;
+      else if (width >= 680) cols = 2;
+      else cols = 1;
+
+      if (cols !== stateRef.current.columns) {
+        stateRef.current.columns = cols;
+        setColumns(cols);
+      }
+
+      const totalR = Math.ceil(items.length / cols);
+      stateRef.current.totalRows = totalR;
+      const sTop = el.scrollTop;
+      const start = Math.max(0, Math.floor(sTop / rowHeight) - overscan);
+      const end = Math.min(totalR, Math.ceil((sTop + height) / rowHeight) + overscan);
+      stateRef.current.rowRange = [start, end];
+      setRowRange([start, end]);
+    };
+
+    updateDimensions();
+
+    const ro = new ResizeObserver(() => {
+      updateDimensions();
+    });
+    ro.observe(el);
+
+    return () => ro.disconnect();
+  }, [containerRef, rowHeight, overscan, items.length]);
+
+  // High-performance scroll listener: ONLY updates React state when row range changes
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    let rafId: number | null = null;
+    const handleScroll = () => {
+      if (rafId !== null) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        const sTop = el.scrollTop;
+        stateRef.current.scrollTop = sTop;
+        const {
+          containerHeight: height,
+          totalRows: totalR,
+          rowRange: currentRange,
+        } = stateRef.current;
+        const start = Math.max(0, Math.floor(sTop / rowHeight) - overscan);
+        const end = Math.min(totalR, Math.ceil((sTop + height) / rowHeight) + overscan);
+
+        if (start !== currentRange[0] || end !== currentRange[1]) {
+          stateRef.current.rowRange = [start, end];
+          setRowRange([start, end]);
+        }
+      });
+    };
+
+    el.addEventListener("scroll", handleScroll, { passive: true });
+    return () => {
+      el.removeEventListener("scroll", handleScroll);
+      if (rafId !== null) cancelAnimationFrame(rafId);
+    };
+  }, [containerRef, rowHeight, overscan]);
+
+  // Resync row range when items list changes
+  useEffect(() => {
+    const el = containerRef.current;
+    const sTop = el ? el.scrollTop : 0;
+    const height = stateRef.current.containerHeight;
+    const cols = stateRef.current.columns;
+    const totalR = Math.ceil(items.length / cols);
+    stateRef.current.totalRows = totalR;
+
+    const start = Math.max(0, Math.floor(sTop / rowHeight) - overscan);
+    const end = Math.min(totalR, Math.ceil((sTop + height) / rowHeight) + overscan);
+    stateRef.current.rowRange = [start, end];
+    setRowRange([start, end]);
+  }, [items, rowHeight, overscan, containerRef]);
+
+  const totalRows = Math.ceil(items.length / columns);
+  const totalHeight = totalRows * rowHeight;
+
+  const [startRow, endRow] = rowRange;
+  const visibleRows: { rowIndex: number; rowItems: T[]; top: number }[] = [];
+  for (let r = startRow; r < endRow; r++) {
+    const startIdx = r * columns;
+    const endIdx = Math.min(items.length, startIdx + columns);
+    visibleRows.push({
+      rowIndex: r,
+      rowItems: items.slice(startIdx, endIdx),
+      top: r * rowHeight,
+    });
+  }
+
+  return {
+    columns,
+    totalHeight,
+    visibleRows,
+  };
+}
+
 export function DiscoveryPage({
   theme,
   beatmaps,
@@ -73,6 +206,7 @@ export function DiscoveryPage({
   downloadingSetIds: Set<number>;
 }) {
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   // Local persistent favorites list
   const [favoriteIds, setFavoriteIds] = useState<Set<number>>(() => {
@@ -113,10 +247,18 @@ export function DiscoveryPage({
     { label: "All Status", value: "all" },
   ];
 
+  // High-performance virtualization
+  const { columns, totalHeight, visibleRows } = useVirtualGrid({
+    items: beatmaps,
+    containerRef: scrollContainerRef,
+    rowHeight: 118,
+    overscan: 2,
+  });
+
   return (
     <div className="flex flex-col h-full overflow-hidden p-6 gap-4">
       {/* Search Header Bar */}
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-3 shrink-0">
         <div className="flex items-center gap-3">
           <div className="relative flex-1">
             <span className="absolute left-3.5 top-1/2 -translate-y-1/2 opacity-50">
@@ -290,8 +432,8 @@ export function DiscoveryPage({
 
       <Separator className="my-0.5" />
 
-      {/* Beatmaps Grid View (2-Column Grid on standard windows) */}
-      <div className="flex-1 min-h-0 overflow-y-auto pr-1">
+      {/* Beatmaps Virtualized Viewport */}
+      <div ref={scrollContainerRef} className="flex-1 min-h-0 overflow-y-auto pr-1">
         {loading ? (
           <div className="flex flex-col items-center justify-center h-64 gap-3 opacity-60">
             <Icon name="refresh" size={28} className="animate-spin" />
@@ -303,20 +445,33 @@ export function DiscoveryPage({
             <p className="text-sm">No beatmaps found. Try another search or filter.</p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 min-[680px]:grid-cols-2 gap-3 pb-6">
-            {beatmaps.map((set) => (
-              <BeatmapCard
-                key={set.id}
-                set={set}
-                theme={theme}
-                isPlaying={playingSetId === set.id}
-                isDownloading={downloadingSetIds.has(set.id)}
-                isFav={favoriteIds.has(set.id)}
-                noVideo={filter.noVideo}
-                onTogglePlay={onTogglePlay}
-                onToggleFavorite={toggleFavorite}
-                onDownload={onDownload}
-              />
+          <div className="relative w-full pb-36" style={{ height: totalHeight }}>
+            {visibleRows.map((row) => (
+              <div
+                key={row.rowIndex}
+                className={`absolute left-0 right-0 grid gap-3.5 hover:z-50 has-[[data-diffs-open='true']]:z-50 ${
+                  columns === 3 ? "grid-cols-3" : columns === 2 ? "grid-cols-2" : "grid-cols-1"
+                }`}
+                style={{
+                  top: row.top,
+                  height: 104,
+                }}
+              >
+                {row.rowItems.map((set) => (
+                  <BeatmapCard
+                    key={set.id}
+                    set={set}
+                    theme={theme}
+                    isPlaying={playingSetId === set.id}
+                    isDownloading={downloadingSetIds.has(set.id)}
+                    isFav={favoriteIds.has(set.id)}
+                    noVideo={filter.noVideo}
+                    onTogglePlay={onTogglePlay}
+                    onToggleFavorite={toggleFavorite}
+                    onDownload={onDownload}
+                  />
+                ))}
+              </div>
             ))}
           </div>
         )}
@@ -325,301 +480,399 @@ export function DiscoveryPage({
   );
 }
 
-// Optimized & Memoized Beatmap Card component
-const BeatmapCard = memo(function BeatmapCard({
-  set,
-  theme,
-  isPlaying,
-  isDownloading,
-  isFav,
-  noVideo,
-  onTogglePlay,
-  onToggleFavorite,
-  onDownload,
-}: {
-  set: BeatmapsetItem;
-  theme: Theme;
-  isPlaying: boolean;
-  isDownloading: boolean;
-  isFav: boolean;
-  noVideo: boolean;
-  onTogglePlay: (set: BeatmapsetItem) => void;
-  onToggleFavorite: (id: number) => void;
-  onDownload: (set: BeatmapsetItem, noVideo: boolean) => void;
-}) {
-  const [isHovered, setIsHovered] = useState(false);
-  const [showDiffs, setShowDiffs] = useState(false);
+// Optimized Beatmap Card with Dynamic Right Dock and Theme Colors
+const BeatmapCard = memo(
+  function BeatmapCard({
+    set,
+    theme,
+    isPlaying,
+    isDownloading,
+    isFav,
+    noVideo,
+    onTogglePlay,
+    onToggleFavorite,
+    onDownload,
+  }: {
+    set: BeatmapsetItem;
+    theme: Theme;
+    isPlaying: boolean;
+    isDownloading: boolean;
+    isFav: boolean;
+    noVideo: boolean;
+    onTogglePlay: (set: BeatmapsetItem) => void;
+    onToggleFavorite: (id: number) => void;
+    onDownload: (set: BeatmapsetItem, noVideo: boolean) => void;
+  }) {
+    const [isHovered, setIsHovered] = useState(false);
+    const [showDiffs, setShowDiffs] = useState(false);
 
-  // Auto-close EVERYTHING when mouse leaves the card
-  const handleCardMouseLeave = () => {
-    setIsHovered(false);
-    setShowDiffs(false);
-  };
+    // Auto-close EVERYTHING when mouse leaves the card (or its floating drawer)
+    const handleCardMouseLeave = () => {
+      setIsHovered(false);
+      setShowDiffs(false);
+    };
 
-  const diffs = set.difficulties || [];
-  const statusStyle = getStatusStyle(set.status);
-  const primaryMode = diffs.length > 0 ? diffs[0].mode : 0;
+    const diffs = set.difficulties || [];
+    const statusStyle = getStatusStyle(set.status);
+    const primaryMode = diffs.length > 0 ? diffs[0].mode : 0;
 
-  return (
-    <div
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={handleCardMouseLeave}
-      className={`group relative flex flex-col rounded-2xl overflow-hidden shadow-xs transition-shadow duration-150 select-none border-0 ${
-        showDiffs ? "ring-2 ring-primary/40 shadow-xl" : "hover:shadow-lg"
-      }`}
-      style={{
-        background: theme.card,
-        contentVisibility: "auto",
-        containIntrinsicSize: "0 108px",
-      }}
-    >
-      {/* Background Banner with ZERO blur filters to guarantee 60-120fps scrolling */}
+    // Pure theme colors (Zero custom/hardcoded colors!)
+    const bottomBg = theme.card;
+    const topBg = theme.secondary;
+    const drawerBg = theme.card;
+    const textTitle = theme.foreground;
+    const textSub = theme.mutedForeground;
+    const textMuted = theme.mutedForeground;
+    const borderColor = theme.border;
+
+    return (
       <div
-        className="absolute inset-0 bg-cover bg-center opacity-15 pointer-events-none"
-        style={{ backgroundImage: `url(${set.coverUrl})` }}
-      />
-      <div
-        className="absolute inset-0 pointer-events-none"
-        style={{
-          background:
-            "linear-gradient(90deg, rgba(16,19,25,0.96) 0%, rgba(16,19,25,0.86) 50%, rgba(16,19,25,0.96) 100%)",
-        }}
-      />
-
-      {/* Main Horizontal Card Row */}
-      <div className="relative z-10 flex items-stretch min-h-[96px]">
-        {/* Left Cover Thumbnail */}
-        <div className="relative w-28 sm:w-32 shrink-0 overflow-hidden bg-black/50">
-          <img
-            src={set.coverUrl}
-            alt={set.title}
-            loading="lazy"
-            className="w-full h-full object-cover"
-            onError={(e) => {
-              (e.target as HTMLImageElement).src =
-                "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='400' height='200' fill='%23111'></svg>";
-            }}
-          />
-
-          {/* Video Filmstrip Badge */}
-          {set.hasVideo && (
-            <div
-              className="absolute top-2 left-2 size-5.5 rounded-md bg-black/85 flex items-center justify-center text-white/90 shadow-sm"
-              title="Beatmap contains background video"
-            >
-              <Icon name="film" size={12} />
-            </div>
-          )}
-
-          {/* Audio Preview Play Button Overlay: only shows when card is hovered or playing */}
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onTogglePlay(set);
-            }}
-            title={isPlaying ? "Pause Audio Preview" : "Play Audio Preview"}
-            className={`absolute inset-0 flex items-center justify-center bg-black/50 transition-opacity duration-150 cursor-pointer ${
-              isPlaying
-                ? "opacity-100"
-                : isHovered
-                  ? "opacity-100"
-                  : "opacity-0 pointer-events-none"
-            }`}
-          >
-            <div
-              className={`size-9 rounded-full flex items-center justify-center text-white shadow-lg transition-transform hover:scale-105 active:scale-95 ${
-                isPlaying ? "bg-primary text-primary-foreground" : "bg-white/30 hover:bg-white/40"
-              }`}
-            >
-              <Icon name={isPlaying ? "pause" : "play"} size={16} />
-            </div>
-          </button>
-        </div>
-
-        {/* Middle Info Column */}
-        <div className="flex-1 p-3 flex flex-col justify-between min-w-0 pr-1">
-          <div>
-            {/* Title */}
-            <h3
-              className="font-bold text-sm sm:text-base leading-tight text-white truncate"
-              title={set.title}
-            >
-              {set.title}
-            </h3>
-
-            {/* Artist & Mapper */}
-            <p
-              className="text-xs text-white/80 truncate mt-0.5"
-              title={`by ${set.artist} • mapped by ${set.creator}`}
-            >
-              <span className="font-medium">by {set.artist}</span>{" "}
-              <span className="text-white/40">•</span>{" "}
-              <span className="text-white/60">mapped by</span>{" "}
-              <span className="text-white/95 font-medium">{set.creator}</span>
-            </p>
-
-            {/* Stats Row: only appears when hovered, matching Image 2 */}
-            <div
-              className={`flex items-center gap-2.5 text-[11px] text-white/70 overflow-hidden transition-all duration-150 ${
-                isHovered ? "h-4.5 opacity-100 mt-1" : "h-0 opacity-0 mt-0 pointer-events-none"
-              }`}
-            >
-              <span className="flex items-center gap-1" title="Total plays">
-                <Icon name="play" size={11} className="text-white/60" />
-                <span>{formatNumber(set.playCount)}</span>
-              </span>
-              <span className="flex items-center gap-1" title="Favourites">
-                <Icon name="heart" size={11} className="text-white/60" />
-                <span>{formatNumber(set.favourites)}</span>
-              </span>
-              {set.date && (
-                <span className="flex items-center gap-1" title="Approved / Updated date">
-                  <Icon name="check" size={11} className="text-white/60" />
-                  <span>{set.date}</span>
-                </span>
-              )}
-              <span className="text-white/30">•</span>
-              <span className="text-white/60">{Math.round(set.bpm)} BPM</span>
-            </div>
-          </div>
-
-          {/* Status Badge + Official osu! Mode Icon + Difficulty Pills */}
-          <div className="flex items-center gap-2 mt-1.5 pt-0.5">
-            {/* Status Pill */}
-            <span
-              className="px-2.5 py-0.5 rounded-full text-[10px] font-black tracking-wider uppercase shrink-0 shadow-xs"
-              style={{
-                background: statusStyle.bg,
-                color: statusStyle.text,
-              }}
-            >
-              {set.status}
-            </span>
-
-            {/* Official osu! Mode Icon (e.g. Taiko, Standard, Catch, Mania) */}
-            <OsuModeIcon mode={primaryMode} size={18} className="text-white/85" />
-
-            {/* Difficulty Pills Row */}
-            <div
-              onMouseEnter={() => setShowDiffs(true)}
-              onClick={() => setShowDiffs((prev) => !prev)}
-              className="flex items-center gap-1 py-1 px-1.5 rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
-              title="Hover to view difficulties"
-            >
-              {diffs.slice(0, 10).map((d) => (
-                <span
-                  key={d.id}
-                  className="w-1.5 sm:w-2 h-3.5 sm:h-4 rounded-full transition-transform hover:scale-130 shadow-xs"
-                  style={{ background: getStarColor(d.starRating) }}
-                  title={`${d.version} (${d.starRating.toFixed(2)}★)`}
-                />
-              ))}
-              {diffs.length > 10 && (
-                <span className="text-[10px] text-white/70 font-semibold pl-0.5">
-                  +{diffs.length - 10}
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Right Action Column: HIDDEN when not hovered, exactly matching Image 1! */}
+        data-diffs-open={showDiffs}
+        onMouseEnter={() => setIsHovered(true)}
+        onMouseLeave={handleCardMouseLeave}
+        className={`relative select-none ${showDiffs ? "z-50" : isHovered ? "z-30" : "z-10"}`}
+      >
+        {/* Outer Container (Bottom background using theme.card, forms the right dock lip) */}
         <div
-          className={`flex flex-col items-center justify-between p-2.5 shrink-0 transition-opacity duration-150 ${
-            isHovered ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
+          className={`relative flex items-stretch h-[104px] transition-all duration-150 ${
+            showDiffs
+              ? "rounded-t-2xl rounded-b-none shadow-2xl"
+              : "rounded-2xl shadow-xs hover:shadow-lg"
           }`}
+          style={{
+            background: bottomBg,
+          }}
         >
-          {/* Heart Favorite Button */}
-          <button
-            onClick={() => onToggleFavorite(set.id)}
-            className={`size-8 rounded-lg flex items-center justify-center transition-all cursor-pointer ${
-              isFav
-                ? "text-pink-500 hover:text-pink-400 bg-pink-500/10"
-                : "text-white/40 hover:text-pink-400 hover:bg-white/10"
+          {/* Front Card Body (Top background using theme.secondary, sits over bottom layer) */}
+          <div
+            className={`flex-1 min-w-0 flex items-stretch overflow-hidden z-10 ${
+              showDiffs ? "rounded-t-2xl rounded-b-none" : "rounded-2xl"
             }`}
-            title={isFav ? "Favorited" : "Add to favorites"}
+            style={{ background: topBg }}
           >
-            <Icon name={isFav ? "heartFilled" : "heart"} size={16} />
-          </button>
+            {/* Left: Thumbnail Cover Image (No card background image, only left side) */}
+            <div
+              className="relative w-28 sm:w-32 shrink-0 overflow-hidden"
+              style={{ background: theme.muted }}
+            >
+              <img
+                src={set.coverUrl}
+                alt={set.title}
+                loading="lazy"
+                decoding="async"
+                // @ts-expect-error fetchpriority attribute
+                fetchpriority="low"
+                className="w-full h-full object-cover"
+                onError={(e) => {
+                  (e.target as HTMLImageElement).src =
+                    "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='400' height='200' fill='%23222'></svg>";
+                }}
+              />
 
-          {/* Download Button */}
-          <button
-            disabled={isDownloading}
-            onClick={() => onDownload(set, noVideo)}
-            className="size-9 rounded-xl flex items-center justify-center bg-white/10 hover:bg-white/20 text-white transition-all shadow-xs hover:scale-105 active:scale-95 disabled:opacity-50 cursor-pointer"
-            title={
-              isDownloading
-                ? "Downloading..."
-                : noVideo
-                  ? "Download (No Video)"
-                  : "Download Beatmap"
-            }
-          >
-            <Icon
-              name={isDownloading ? "refresh" : "download"}
-              size={18}
-              className={isDownloading ? "animate-spin" : ""}
-            />
-          </button>
-        </div>
-      </div>
-
-      {/* Expanded Difficulty Drawer: opens on hover, auto-closes when unhovered */}
-      <AnimatePresence>
-        {showDiffs && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={snappy}
-            className="relative z-10 border-t border-white/10 bg-[#12151b] px-4 py-3"
-          >
-            <div className="flex items-center justify-between pb-2 text-[11px] text-white/50 border-b border-white/10 mb-2">
-              <span className="font-medium">Difficulties ({diffs.length})</span>
-              {set.date && (
-                <span className="text-[10px] text-white/40 bg-white/5 px-2 py-0.5 rounded">
-                  {set.date}
-                </span>
-              )}
-            </div>
-            <div className="flex flex-col gap-1.5 max-h-52 overflow-y-auto pr-1">
-              {diffs.map((d) => (
+              {/* Video Filmstrip Badge */}
+              {set.hasVideo && (
                 <div
-                  key={d.id}
-                  className="flex items-center gap-2.5 py-1 px-2 rounded-lg hover:bg-white/10 transition-colors text-xs"
+                  className="absolute top-2 left-2 size-5 rounded-md flex items-center justify-center shadow-xs"
+                  style={{
+                    background: theme.background,
+                    color: theme.foreground,
+                    opacity: 0.9,
+                  }}
+                  title="Beatmap contains background video"
                 >
-                  {/* Official osu! Mode Icon for this specific difficulty (e.g. Taiko, Standard, Catch, Mania) */}
-                  <OsuModeIcon mode={d.mode} size={15} className="text-white/80 shrink-0" />
+                  <Icon name="film" size={11} />
+                </div>
+              )}
 
-                  {/* Star Rating Pill */}
-                  <span
-                    className="px-2 py-0.5 rounded-full font-bold text-[11px] text-black shrink-0 min-w-[52px] text-center shadow-xs"
-                    style={{ background: getStarColor(d.starRating) }}
-                  >
-                    ★ {d.starRating.toFixed(2)}
+              {/* Audio Preview Play Button Overlay: appears on hover or when playing */}
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onTogglePlay(set);
+                }}
+                title={isPlaying ? "Pause Audio Preview" : "Play Audio Preview"}
+                className={`absolute inset-0 flex items-center justify-center transition-opacity duration-150 cursor-pointer ${
+                  isPlaying
+                    ? "opacity-100"
+                    : isHovered
+                      ? "opacity-100"
+                      : "opacity-0 pointer-events-none"
+                }`}
+                style={{
+                  background: isPlaying ? "transparent" : "rgba(0, 0, 0, 0.35)",
+                }}
+              >
+                <div
+                  className={`size-9 rounded-full flex items-center justify-center shadow-lg transition-transform hover:scale-105 active:scale-95 ${
+                    isPlaying
+                      ? "bg-primary text-primary-foreground"
+                      : "backdrop-blur-xs opacity-90 hover:opacity-100"
+                  }`}
+                  style={
+                    !isPlaying
+                      ? {
+                          background: theme.background,
+                          color: theme.foreground,
+                        }
+                      : undefined
+                  }
+                >
+                  <Icon name={isPlaying ? "pause" : "play"} size={16} />
+                </div>
+              </button>
+            </div>
+
+            {/* Middle Info Column */}
+            <div className="flex-1 p-2.5 sm:p-3 flex flex-col justify-between min-w-0 pr-1.5">
+              <div>
+                {/* Title */}
+                <h3
+                  className="font-bold text-sm sm:text-base leading-tight truncate"
+                  style={{ color: textTitle }}
+                  title={set.title}
+                >
+                  {set.title}
+                </h3>
+
+                {/* Artist & Mapper */}
+                <p
+                  className="text-xs truncate mt-0.5"
+                  style={{ color: textSub }}
+                  title={`by ${set.artist} • mapped by ${set.creator}`}
+                >
+                  <span className="font-medium">by {set.artist}</span>{" "}
+                  <span className="opacity-40">•</span>{" "}
+                  <span className="opacity-75">mapped by</span>{" "}
+                  <span className="font-medium opacity-95">{set.creator}</span>
+                </p>
+
+                {/* Map Statistics: ALWAYS SHOWS in both hovered and unhovered states! */}
+                <div
+                  className="flex items-center gap-2.5 text-[11px] mt-1"
+                  style={{ color: textMuted }}
+                >
+                  <span className="flex items-center gap-1" title="Total plays">
+                    <Icon name="play" size={11} className="opacity-70" />
+                    <span>{formatNumber(set.playCount)}</span>
+                  </span>
+                  <span className="flex items-center gap-1" title="Favourites">
+                    <Icon name="heart" size={11} className="opacity-70" />
+                    <span>{formatNumber(set.favourites)}</span>
+                  </span>
+                  {set.date && (
+                    <span className="flex items-center gap-1" title="Approved / Updated date">
+                      <Icon name="check" size={11} className="opacity-70" />
+                      <span>{set.date}</span>
+                    </span>
+                  )}
+                  <span className="opacity-30">•</span>
+                  <span className="opacity-80">{Math.round(set.bpm)} BPM</span>
+                </div>
+              </div>
+
+              {/* Bottom: Status Badge + Official osu! Mode Icon + Difficulty Pills */}
+              <div className="flex items-center gap-2 mt-1 pt-0.5">
+                {/* Status Pill - Fixed uniform width so all badges align identically */}
+                <span
+                  className="w-[78px] py-0.5 rounded-full text-[10px] font-black tracking-wider uppercase shrink-0 flex items-center justify-center text-center shadow-xs"
+                  style={{
+                    background: statusStyle.bg,
+                    color: statusStyle.text,
+                  }}
+                >
+                  {set.status}
+                </span>
+
+                {/* Official osu! Mode Icon + Difficulty Pills Row (Hover to open floating drawer) */}
+                <div
+                  onMouseEnter={() => setShowDiffs(true)}
+                  onClick={() => setShowDiffs((prev) => !prev)}
+                  className="flex items-center gap-1.5 py-1 px-1.5 rounded-lg hover:bg-accent/40 transition-colors cursor-pointer"
+                  title="Hover to view difficulties"
+                >
+                  <span style={{ color: textMuted }}>
+                    <OsuModeIcon mode={primaryMode} size={18} />
                   </span>
 
-                  {/* Difficulty Name */}
-                  <span className="text-white/90 font-medium truncate flex-1" title={d.version}>
-                    {d.version}
-                  </span>
-
-                  {/* Mini specs */}
-                  <div className="flex items-center gap-2 text-[10px] text-white/50 shrink-0">
-                    <span>CS {d.cs.toFixed(1)}</span>
-                    <span>AR {d.ar.toFixed(1)}</span>
-                    <span>OD {d.od.toFixed(1)}</span>
-                    <span>HP {d.hp.toFixed(1)}</span>
+                  <div className="flex items-center gap-1">
+                    {diffs.slice(0, 10).map((d) => (
+                      <span
+                        key={d.id}
+                        className="w-1.5 sm:w-2 h-3.5 sm:h-4 rounded-full transition-transform hover:scale-130 shadow-xs"
+                        style={{ background: getStarColor(d.starRating) }}
+                        title={`${d.version} (${d.starRating.toFixed(2)}★)`}
+                      />
+                    ))}
+                    {diffs.length > 10 && (
+                      <span
+                        className="text-[10px] font-semibold pl-0.5"
+                        style={{ color: textMuted }}
+                      >
+                        +{diffs.length - 10}
+                      </span>
+                    )}
                   </div>
                 </div>
-              ))}
+              </div>
             </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
-  );
-});
+          </div>
+
+          {/* Right Dock Area: Small subtle gap when unhovered (w-2 / 8px), smoothly expands on hover (w-10 / 40px) */}
+          <div
+            className={`shrink-0 flex flex-col items-center justify-between py-2 rounded-r-2xl transition-[width,padding] duration-200 ease-out overflow-hidden ${
+              isHovered ? "w-10 px-1" : "w-2 px-0"
+            }`}
+          >
+            {/* Heart Favorite Button */}
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleFavorite(set.id);
+              }}
+              tabIndex={isHovered ? 0 : -1}
+              aria-hidden={!isHovered}
+              className={`size-7 rounded-lg flex items-center justify-center transition-all duration-150 cursor-pointer ${
+                isHovered
+                  ? "opacity-100 pointer-events-auto scale-100"
+                  : "opacity-0 pointer-events-none scale-90"
+              } ${isFav ? "text-pink-500 bg-pink-500/15" : "hover:text-pink-400 hover:bg-accent"}`}
+              style={!isFav ? { color: textMuted } : undefined}
+              title={isFav ? "Favorited" : "Add to favorites"}
+            >
+              <Icon name={isFav ? "heartFilled" : "heart"} size={15} />
+            </button>
+
+            {/* Download Button */}
+            <button
+              disabled={isDownloading}
+              tabIndex={isHovered ? 0 : -1}
+              aria-hidden={!isHovered}
+              onClick={(e) => {
+                e.stopPropagation();
+                onDownload(set, noVideo);
+              }}
+              className={`size-7 rounded-lg flex items-center justify-center transition-all duration-150 cursor-pointer disabled:opacity-50 hover:bg-accent ${
+                isHovered
+                  ? "opacity-100 pointer-events-auto scale-100"
+                  : "opacity-0 pointer-events-none scale-90"
+              }`}
+              style={{ color: textMuted }}
+              title={
+                isDownloading
+                  ? "Downloading..."
+                  : noVideo
+                    ? "Download (No Video)"
+                    : "Download Beatmap"
+              }
+            >
+              <Icon
+                name={isDownloading ? "refresh" : "download"}
+                size={16}
+                className={isDownloading ? "animate-spin" : ""}
+              />
+            </button>
+          </div>
+        </div>
+
+        {/* FLOATING Difficulty Drawer - position: absolute so it FLOATS over lower rows without pushing cards! */}
+        <AnimatePresence>
+          {showDiffs && (
+            <motion.div
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.15, ease: "easeOut" }}
+              className="absolute top-[104px] left-0 right-0 z-50 rounded-b-2xl shadow-2xl px-4 py-3"
+              style={{
+                background: drawerBg,
+              }}
+            >
+              {/* Header: Difficulties count & Date */}
+              <div
+                className="flex items-center justify-between pb-2 text-[11px] border-b mb-2"
+                style={{
+                  color: textMuted,
+                  borderColor: borderColor,
+                }}
+              >
+                <span className="font-semibold" style={{ color: theme.foreground }}>
+                  Difficulties ({diffs.length})
+                </span>
+                {set.date && (
+                  <span
+                    className="text-[10px] px-2 py-0.5 rounded"
+                    style={{
+                      background: theme.muted,
+                      color: textMuted,
+                    }}
+                  >
+                    {set.date}
+                  </span>
+                )}
+              </div>
+
+              {/* Difficulties List */}
+              <div className="flex flex-col gap-1.5 max-h-56 overflow-y-auto pr-1">
+                {diffs.map((d) => (
+                  <div
+                    key={d.id}
+                    className="flex items-center gap-2.5 py-1 px-2 rounded-lg hover:bg-accent transition-colors text-xs"
+                  >
+                    {/* Official osu! Mode Icon for this specific difficulty */}
+                    <span style={{ color: textMuted }}>
+                      <OsuModeIcon mode={d.mode} size={15} />
+                    </span>
+
+                    {/* Star Rating Pill */}
+                    <span
+                      className="px-2 py-0.5 rounded-full font-bold text-[11px] text-black shrink-0 min-w-[52px] text-center shadow-xs"
+                      style={{ background: getStarColor(d.starRating) }}
+                    >
+                      ★ {d.starRating.toFixed(2)}
+                    </span>
+
+                    {/* Difficulty Name */}
+                    <span
+                      className="font-medium truncate flex-1"
+                      style={{ color: theme.foreground }}
+                      title={d.version}
+                    >
+                      {d.version}
+                    </span>
+
+                    {/* Mini specs */}
+                    <div
+                      className="flex items-center gap-2 text-[10px] shrink-0"
+                      style={{ color: textMuted }}
+                    >
+                      <span>CS {d.cs.toFixed(1)}</span>
+                      <span>AR {d.ar.toFixed(1)}</span>
+                      <span>OD {d.od.toFixed(1)}</span>
+                      <span>HP {d.hp.toFixed(1)}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    );
+  },
+  (prev, next) => {
+    return (
+      prev.set.id === next.set.id &&
+      prev.isPlaying === next.isPlaying &&
+      prev.isDownloading === next.isDownloading &&
+      prev.isFav === next.isFav &&
+      prev.noVideo === next.noVideo &&
+      prev.theme === next.theme &&
+      prev.onTogglePlay === next.onTogglePlay &&
+      prev.onToggleFavorite === next.onToggleFavorite &&
+      prev.onDownload === next.onDownload
+    );
+  },
+);
 
 function getStarColor(stars: number): string {
   if (stars < 2.0) return "#4fc0ff"; // Easy
