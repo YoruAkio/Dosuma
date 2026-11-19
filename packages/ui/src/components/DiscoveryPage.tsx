@@ -52,7 +52,7 @@ export interface DiscoveryFilter {
 function useVirtualGrid<T>({
   items,
   containerRef,
-  rowHeight = 118,
+  rowHeight = 128,
   overscan = 4,
 }: {
   items: T[];
@@ -251,8 +251,8 @@ export function DiscoveryPage({
   const { columns, totalHeight, visibleRows } = useVirtualGrid({
     items: beatmaps,
     containerRef: scrollContainerRef,
-    rowHeight: 118,
-    overscan: 2,
+    rowHeight: 128,
+    overscan: 4,
   });
 
   return (
@@ -454,7 +454,7 @@ export function DiscoveryPage({
                 }`}
                 style={{
                   top: row.top,
-                  height: 104,
+                  height: 114,
                 }}
               >
                 {row.rowItems.map((set) => (
@@ -534,7 +534,7 @@ const BeatmapCard = memo(
       >
         {/* Outer Container (Bottom background using theme.card, forms the right dock lip) */}
         <div
-          className={`relative flex items-stretch h-[104px] transition-all duration-150 ${
+          className={`relative flex items-stretch h-[114px] transition-all duration-150 ${
             showDiffs
               ? "rounded-t-2xl rounded-b-none shadow-2xl"
               : "rounded-2xl shadow-xs hover:shadow-lg"
@@ -622,12 +622,12 @@ const BeatmapCard = memo(
               </button>
             </div>
 
-            {/* Middle Info Column */}
-            <div className="flex-1 p-2.5 sm:p-3 flex flex-col justify-between min-w-0 pr-1.5">
-              <div>
+            {/* Middle Info Column: Balanced 12px top and bottom padding */}
+            <div className="flex-1 py-3 px-3.5 flex flex-col justify-between min-w-0 pr-2">
+              <div className="flex flex-col gap-0.5">
                 {/* Title */}
                 <h3
-                  className="font-bold text-sm sm:text-base leading-tight truncate"
+                  className="font-bold text-sm sm:text-[15px] leading-tight truncate"
                   style={{ color: textTitle }}
                   title={set.title}
                 >
@@ -636,7 +636,7 @@ const BeatmapCard = memo(
 
                 {/* Artist & Mapper */}
                 <p
-                  className="text-xs truncate mt-0.5"
+                  className="text-xs truncate leading-tight"
                   style={{ color: textSub }}
                   title={`by ${set.artist} • mapped by ${set.creator}`}
                 >
@@ -648,7 +648,7 @@ const BeatmapCard = memo(
 
                 {/* Map Statistics: ALWAYS SHOWS in both hovered and unhovered states! */}
                 <div
-                  className="flex items-center gap-2.5 text-[11px] mt-1"
+                  className="flex items-center gap-2.5 text-[11px] leading-tight pt-0.5"
                   style={{ color: textMuted }}
                 >
                   <span className="flex items-center gap-1" title="Total plays">
@@ -671,10 +671,10 @@ const BeatmapCard = memo(
               </div>
 
               {/* Bottom: Status Badge + Official osu! Mode Icon + Difficulty Pills */}
-              <div className="flex items-center gap-2 mt-1 pt-0.5">
+              <div className="flex items-center gap-2">
                 {/* Status Pill - Fixed uniform width so all badges align identically */}
                 <span
-                  className="w-[78px] py-0.5 rounded-full text-[10px] font-black tracking-wider uppercase shrink-0 flex items-center justify-center text-center shadow-xs"
+                  className="w-[78px] h-5 rounded-full text-[10px] font-black tracking-wider uppercase shrink-0 flex items-center justify-center text-center shadow-xs"
                   style={{
                     background: statusStyle.bg,
                     color: statusStyle.text,
@@ -687,18 +687,18 @@ const BeatmapCard = memo(
                 <div
                   onMouseEnter={() => setShowDiffs(true)}
                   onClick={() => setShowDiffs((prev) => !prev)}
-                  className="flex items-center gap-1.5 py-1 px-1.5 rounded-lg hover:bg-accent/40 transition-colors cursor-pointer"
+                  className="flex items-center gap-1.5 py-0.5 px-1.5 rounded-lg hover:bg-accent/40 transition-colors cursor-pointer"
                   title="Hover to view difficulties"
                 >
                   <span style={{ color: textMuted }}>
-                    <OsuModeIcon mode={primaryMode} size={18} />
+                    <OsuModeIcon mode={primaryMode} size={16} />
                   </span>
 
                   <div className="flex items-center gap-1">
                     {diffs.slice(0, 10).map((d) => (
                       <span
                         key={d.id}
-                        className="w-1.5 sm:w-2 h-3.5 sm:h-4 rounded-full transition-transform hover:scale-130 shadow-xs"
+                        className="w-1.5 sm:w-2 h-3.5 rounded-full transition-transform hover:scale-130 shadow-xs"
                         style={{ background: getStarColor(d.starRating) }}
                         title={`${d.version} (${d.starRating.toFixed(2)}★)`}
                       />
@@ -719,7 +719,7 @@ const BeatmapCard = memo(
 
           {/* Right Dock Area: Small subtle gap when unhovered (w-2 / 8px), smoothly expands on hover (w-10 / 40px) */}
           <div
-            className={`shrink-0 flex flex-col items-center justify-between py-2 rounded-r-2xl transition-[width,padding] duration-200 ease-out overflow-hidden ${
+            className={`shrink-0 flex flex-col items-center justify-between py-3 rounded-r-2xl transition-[width,padding] duration-200 ease-out overflow-hidden ${
               isHovered ? "w-10 px-1" : "w-2 px-0"
             }`}
           >
@@ -774,7 +774,7 @@ const BeatmapCard = memo(
           </div>
         </div>
 
-        {/* FLOATING Difficulty Drawer - position: absolute so it FLOATS over lower rows without pushing cards! */}
+        {/* FLOATING Difficulty Drawer - position: absolute under the main card (top-full, 0px overlap with card) */}
         <AnimatePresence>
           {showDiffs && (
             <motion.div
@@ -782,7 +782,7 @@ const BeatmapCard = memo(
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
               transition={{ duration: 0.15, ease: "easeOut" }}
-              className="absolute top-[104px] left-0 right-0 z-50 rounded-b-2xl shadow-2xl px-4 py-3"
+              className="absolute top-full left-0 right-0 z-50 rounded-b-2xl shadow-2xl px-4 py-3"
               style={{
                 background: drawerBg,
               }}
