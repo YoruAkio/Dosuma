@@ -4,6 +4,12 @@ All notable changes to Dosuma will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.1] - 2026-11-29
+
+### Changed
+
+- Simplify settings update ui
+
 ## [0.3.0] - 2026-11-29
 
 ### Added

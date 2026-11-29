@@ -1,8 +1,50 @@
-# Dosuma (Download Osu Map)
+<div align="center">
 
-**Dosuma (Download Osu Map)** is a modern, lightweight, cross-platform desktop application designed to discover, preview, download, and auto-import beatmaps for **osu! stable** and **osu! lazer**.
+  # Dosuma
 
-Built with [MyGo](https://github.com/egoist/mygo), pure Go (`CGO_ENABLED=0`), React 19, and Tailwind CSS v4.
+  <strong>Discover, preview, download, and auto-import beatmaps for <em>osu! stable</em> and <em>osu! lazer</em>.</strong>
+
+  <p>
+    <a href="https://github.com/YoruAkio/Dosuma/releases/latest">
+      <img src="https://img.shields.io/github/v/release/YoruAkio/Dosuma?color=3b82f6&logo=github&label=Release" alt="Latest Release" />
+    </a>
+    <a href="https://github.com/YoruAkio/Dosuma/actions/workflows/release.yml">
+      <img src="https://github.com/YoruAkio/Dosuma/actions/workflows/release.yml/badge.svg" alt="Release CI" />
+    </a>
+    <a href="https://github.com/YoruAkio/Dosuma/blob/main/LICENSE">
+      <img src="https://img.shields.io/github/license/YoruAkio/Dosuma?color=10b981" alt="License" />
+    </a>
+  </p>
+
+  <p>
+    <a href="#installation">Installation</a> •
+    <a href="#key-features">Key Features</a> •
+    <a href="#documentation">Documentation</a> •
+    <a href="#development">Development</a> •
+    <a href="#acknowledgments--credits">Credits</a>
+  </p>
+
+</div>
+
+---
+
+## Installation
+
+### Linux
+
+```bash
+curl -fsSL https://github.com/YoruAkio/Dosuma/releases/latest/download/install.sh | sh
+```
+
+### Windows (PowerShell)
+
+```powershell
+irm https://github.com/YoruAkio/Dosuma/releases/latest/download/install.ps1 | iex
+```
+
+### macOS
+
+Download the `.dmg` manually from the [latest release](https://github.com/YoruAkio/Dosuma/releases/latest) and drag **Dosuma** into your Applications folder.
 
 ---
 
@@ -17,7 +59,7 @@ Built with [MyGo](https://github.com/egoist/mygo), pure Go (`CGO_ENABLED=0`), Re
   - Intercepts URIs and triggers instant background downloads with automated game import.
 - **High-Speed Mirror Cascade (Zero Auth Required)**:
   - Downloads `.osz` archives without requiring an osu!supporter tag or session cookies.
-  - Automatic failover cascade across **Nerinyan**, **Sayobot**, **Mino/Catboy**, and **BeatConnect**.
+  - Automatic failover cascade across **osu.direct**, **Nerinyan**, **Sayobot**, **BeatConnect**, and **Mino/Catboy**.
 - **Optional osu! API v2 OAuth (Client ID & Secret)**:
   - Configure your own osu! OAuth2 credentials in Settings to sync user favorites, view play history, and access authoritative metadata.
 - **Granular Beatmap Discovery & Audio Preview**:
@@ -29,52 +71,18 @@ Built with [MyGo](https://github.com/egoist/mygo), pure Go (`CGO_ENABLED=0`), Re
 
 ---
 
-## Documentation
 
-Full architectural specifications, research notes, and engineering tasks can be found in the [`docs/`](file:///home/akio/code/tools/Dosuma/docs) directory:
+## Development
 
-- [docs/PRD.md](file:///home/akio/code/tools/Dosuma/docs/PRD.md) — Product Requirements Document (features, use cases, client matrix).
-- [docs/ARCHITECTURE.md](file:///home/akio/code/tools/Dosuma/docs/ARCHITECTURE.md) — High-level architecture, Go services, IPC bridge, and data flows.
-- [docs/RESEARCH.md](file:///home/akio/code/tools/Dosuma/docs/RESEARCH.md) — Deep-dive research on client paths, registry keys, realm storage, mirror APIs, and protocol handlers.
-- [docs/TASKS.md](file:///home/akio/code/tools/Dosuma/docs/TASKS.md) — Implementation roadmap, epics, and acceptance criteria.
+Built with [MyGo](https://github.com/egoist/mygo), pure Go (`CGO_ENABLED=0`), React 19, and Tailwind CSS v4.
 
----
-
-## Layout
-
-```text
-.
-├── main.go                  # app setup, service bindings, window creation
-├── glib_linux.go            # sets glib prgname on linux for webkitgtk storage
-├── mygo.config.ts           # mygo cli config (devUrl, dist, bindings path)
-├── docs/                    # PRD, ARCHITECTURE, RESEARCH, and TASKS documentation
-├── internal/
-│   ├── api/                 # bound go services and typed go-to-frontend events
-│   ├── osu/                 # cross-platform osu! client detection, import, & protocol
-│   ├── downloader/          # download manager, mirror cascade, and archive validator
-│   ├── paths/               # cross-platform app data directory helpers
-│   ├── settings/            # json settings load/save with sanitization
-│   ├── system/              # os, arch, go version, and total ram info
-│   └── fonts/               # host font discovery with static fallback
-├── apps/
-│   └── client/              # @dosuma/client (react 19, vite 8, store hooks, app shell)
-├── packages/
-│   └── ui/                  # @dosuma/ui (components, palettes, motion presets, tailwind tokens)
-└── scripts/
-    └── bump-version.ts      # keeps manifests, config, APP_VERSION, and changelog in sync
-```
-
----
-
-## Requirements
+### Requirements
 
 - [Bun](https://bun.sh) 1.2+
 - [Go](https://go.dev) 1.27+
 - WebKitGTK 2.16+ (Linux only)
 
----
-
-## Getting Started
+### Getting Started
 
 1. **Install dependencies and sync Go modules**:
 
@@ -96,13 +104,12 @@ Full architectural specifications, research notes, and engineering tasks can be 
    ```
 
 4. **Regenerate TypeScript bindings after modifying Go services**:
+
    ```bash
    bun run generate
    ```
 
----
-
-## Checks, Tests, and Builds
+### Checks, Tests, and Builds
 
 ```bash
 # format code with oxfmt
