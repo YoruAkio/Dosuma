@@ -10,6 +10,7 @@ import (
 	"dosuma/internal/osu"
 	"dosuma/internal/settings"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/updater"
 )
 
 func main() {
@@ -28,6 +29,7 @@ func main() {
 
 	initPlatformPrgname("Dosuma")
 	mygo.App.SetName("Dosuma")
+	mygo.Use(updater.Plugin)
 
 	mygo.Bind(
 		api.AppService{},
@@ -37,6 +39,7 @@ func main() {
 		api.BeatmapService{},
 		api.DownloadService{},
 		api.ProtocolService{},
+		api.UpdateService{},
 	)
 
 	mygo.App.WhenReady(func() {

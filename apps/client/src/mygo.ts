@@ -186,6 +186,14 @@ export const ProtocolService = {
   setRegistered: bind<[boolean], void>("ProtocolService.SetRegistered", (register: boolean) => [register]),
 } as const;
 
+/** UpdateService exposes the MyGo updater subsystem to the frontend */
+export const UpdateService = {
+  automaticChecks: bind<[], boolean>("UpdateService.AutomaticChecks", () => []),
+  availableVersion: bind<[], string>("UpdateService.AvailableVersion", () => []),
+  checkForUpdates: bind<[], void>("UpdateService.CheckForUpdates", () => []),
+  setAutomaticChecks: bind<[boolean], void>("UpdateService.SetAutomaticChecks", (enabled: boolean) => [enabled]),
+} as const;
+
 // ---- Events ----
 
 /** Events sent by the Go side. Subscribe with `events.name.on(listener)`. */

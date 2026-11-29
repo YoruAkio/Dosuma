@@ -12,6 +12,7 @@ import (
 	"dosuma/internal/settings"
 	"dosuma/internal/system"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/updater"
 )
 
 var (
@@ -234,4 +235,23 @@ func (ProtocolService) ConsumePendingURI() string {
 	uri := PendingURI
 	PendingURI = ""
 	return uri
+}
+
+// UpdateService exposes the MyGo updater subsystem to the frontend
+type UpdateService struct{}
+
+func (UpdateService) CheckForUpdates() {
+	updater.CheckForUpdates()
+}
+
+func (UpdateService) AvailableVersion() string {
+	return updater.AvailableVersion()
+}
+
+func (UpdateService) AutomaticChecks() bool {
+	return updater.AutomaticChecks()
+}
+
+func (UpdateService) SetAutomaticChecks(enabled bool) {
+	updater.SetAutomaticChecks(enabled)
 }

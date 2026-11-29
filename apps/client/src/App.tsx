@@ -38,7 +38,7 @@ import {
   useProtocol,
   useSettings,
 } from "./store";
-import { BeatmapService, ProtocolService, events } from "./mygo";
+import { BeatmapService, ProtocolService, UpdateService, events } from "./mygo";
 
 const APP_NAME = "Dosuma";
 const SETTINGS_PAGE_INDEX = NAV.findIndex((item) => item.id === "settings");
@@ -292,6 +292,17 @@ export default function App() {
     return BeatmapService.testOsuOAuth(clientId, clientSecret);
   }, []);
 
+  const handleCheckForUpdates = useCallback(() => {
+    if (!desktop) {
+      toast.info("Update checks are only available in the desktop app.");
+      return;
+    }
+    void UpdateService.checkForUpdates().catch((err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast.error(`Update check failed: ${msg}`);
+    });
+  }, [desktop]);
+
   return (
     <MotionConfig reducedMotion="user">
       <div
@@ -416,6 +427,7 @@ export default function App() {
                     onToggleProtocol={toggleProtocol}
                     onTestOAuth={handleTestOAuth}
                     onRefreshClients={refreshClients}
+                    onCheckForUpdates={handleCheckForUpdates}
                   />
                 ) : activeNav?.id === "downloads" ? (
                   <DownloadsPage

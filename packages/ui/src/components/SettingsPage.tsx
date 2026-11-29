@@ -52,6 +52,7 @@ export function SettingsPage({
   onToggleProtocol,
   onTestOAuth,
   onRefreshClients,
+  onCheckForUpdates,
 }: {
   appName?: string;
   activeTab?: SettingsTab;
@@ -70,6 +71,7 @@ export function SettingsPage({
   onToggleProtocol?: (register: boolean) => void;
   onTestOAuth?: (clientId: string, clientSecret: string) => Promise<boolean>;
   onRefreshClients?: () => void;
+  onCheckForUpdates?: () => void;
 }) {
   const activeThemeId = settings.appearance === "dark" ? settings.darkTheme : settings.lightTheme;
   const zoomPercent = Math.max(
@@ -203,6 +205,29 @@ export function SettingsPage({
                   showStateText
                 />
               </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Updates</CardTitle>
+              <CardDescription>
+                Current version v{APP_VERSION}. Updates are signed with Ed25519 and verified
+                automatically.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex items-center justify-between gap-4 text-sm">
+              <span style={{ color: theme.mutedForeground }}>{appName} Version</span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onCheckForUpdates}
+                disabled={!onCheckForUpdates}
+                className="h-8 text-xs flex items-center gap-1.5"
+              >
+                <Icon name="refresh" size={13} />
+                <span>Check for Updates</span>
+              </Button>
             </CardContent>
           </Card>
 
