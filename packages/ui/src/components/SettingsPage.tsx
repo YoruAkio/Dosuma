@@ -211,13 +211,15 @@ export function SettingsPage({
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Updates</CardTitle>
-              <CardDescription>
-                Current version v{APP_VERSION}. Updates are signed with Ed25519 and verified
-                automatically.
-              </CardDescription>
+              <CardDescription>Keep {appName} up to date.</CardDescription>
             </CardHeader>
             <CardContent className="flex items-center justify-between gap-4 text-sm">
-              <span style={{ color: theme.mutedForeground }}>{appName} Version</span>
+              <div className="flex items-center gap-2">
+                <span style={{ color: theme.mutedForeground }}>Version</span>
+                <span className="font-mono text-xs" style={{ color: theme.foreground }}>
+                  v{APP_VERSION}
+                </span>
+              </div>
               <Button
                 variant="outline"
                 size="sm"
@@ -231,34 +233,20 @@ export function SettingsPage({
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">About {appName}</CardTitle>
-              <CardDescription>Version and architecture information.</CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-3 text-sm">
-              <div className="flex items-center justify-between">
-                <span style={{ color: theme.mutedForeground }}>Version</span>
-                <span className="font-mono text-xs" style={{ color: theme.foreground }}>
-                  v{APP_VERSION}
-                </span>
-              </div>
-              <Separator />
-              <div className="flex items-center justify-between">
-                <span style={{ color: theme.mutedForeground }}>Backend Engine</span>
-                <span className="text-xs font-medium" style={{ color: theme.foreground }}>
-                  Pure Go (CGO_ENABLED=0)
-                </span>
-              </div>
-              <Separator />
-              <div className="flex items-center justify-between pt-1">
-                <span style={{ color: theme.mutedForeground }}>Restore Defaults</span>
-                <Button variant="outline" size="sm" onClick={onReset} className="h-8 text-xs">
-                  Reset Preferences
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
+          <div className="flex items-center justify-between px-1 text-xs">
+            <span style={{ color: theme.mutedForeground }}>
+              Restore all settings to their defaults.
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={onReset}
+              className="h-8 text-xs"
+              style={{ color: theme.mutedForeground }}
+            >
+              Reset Preferences
+            </Button>
+          </div>
         </>
       )}
 
