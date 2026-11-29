@@ -21,5 +21,6 @@ export * from "./components/ui/badge";
 export * from "./components/ui/card";
 export * from "./components/ui/separator";
 export * from "./components/ui/checkbox";
+export * from "./components/ui/switch";
 export * from "./components/ui/modal";
 export { Toaster, toast } from "sonner";

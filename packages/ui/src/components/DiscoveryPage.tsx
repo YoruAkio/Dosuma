@@ -1,12 +1,36 @@
-import { useState, useRef, useEffect, memo, useCallback } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import {
+  useState,
+  useRef,
+  useEffect,
+  useMemo,
+  memo,
+  useCallback,
+  type SyntheticEvent,
+} from "react";
 import { Icon } from "./Icon";
 import { Button } from "./ui/button";
+import { Dropdown } from "./Dropdown";
 import { Separator } from "./ui/separator";
+import { SwitchIndicator } from "./ui/switch";
 import { ScrubbableNumberInput } from "./ScrubbableNumberInput";
 import { OsuModeIcon } from "./OsuModeIcon";
-import { snappy } from "../motion";
 import type { Theme } from "../theme";
+
+const FALLBACK_COVER =
+  "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='150' height='150' fill='%23222'></svg>";
+
+function handleCoverError(e: SyntheticEvent<HTMLImageElement>) {
+  const img = e.currentTarget;
+  if (!img.dataset.triedCard && img.src.endsWith("/list.jpg")) {
+    img.dataset.triedCard = "1";
+    img.src = img.src.replace("/list.jpg", "/card.jpg");
+    return;
+  }
+  if (!img.dataset.fallback) {
+    img.dataset.fallback = "1";
+    img.src = FALLBACK_COVER;
+  }
+}
 
 export interface BeatmapDifficultyItem {
   id: number;
@@ -40,15 +64,194 @@ export interface BeatmapsetItem {
 export interface DiscoveryFilter {
   query: string;
   mode: number; // -1 = all, 0 = osu, 1 = taiko, 2 = catch, 3 = mania
-  status: string; // all, ranked, loved, qualified, pending, graveyard
+  status: string; // all, leaderboard, ranked, qualified, loved, pending, wip, graveyard
+  sort: string;
+  genre: number; // 0 = Any, 1..14
+  language: number; // 0 = Any, 1..14
+  explicit: "show" | "hide";
+  hasVideo: boolean;
+  hasStoryboard: boolean;
+  spotlight: boolean;
+  featuredOnly: boolean;
   minStars: number;
   maxStars: number;
   minBpm: number;
   maxBpm: number;
+  minAr: number;
+  maxAr: number;
+  minCs: number;
+  maxCs: number;
+  minOd: number;
+  maxOd: number;
+  minHp: number;
+  maxHp: number;
+  minLength: number;
+  maxLength: number;
   noVideo: boolean;
 }
 
-// Lightweight, rock-solid virtual grid hook for silky smooth 60-120 FPS scrolling
+const MODE_BUTTONS = [
+  { label: "Any", value: -1 },
+  { label: "osu!", value: 0 },
+  { label: "osu!taiko", value: 1 },
+  { label: "osu!catch", value: 2 },
+  { label: "osu!mania", value: 3 },
+] as const;
+
+const STATUS_BUTTONS = [
+  { label: "Any", value: "all" },
+  { label: "Has Leaderboard", value: "leaderboard" },
+  { label: "Ranked", value: "ranked" },
+  { label: "Qualified", value: "qualified" },
+  { label: "Loved", value: "loved" },
+  { label: "Pending", value: "pending" },
+  { label: "WIP", value: "wip" },
+  { label: "Graveyard", value: "graveyard" },
+] as const;
+
+const GENRE_OPTIONS = [
+  { label: "Any", value: 0 },
+  { label: "Unspecified", value: 1 },
+  { label: "Video Game", value: 2 },
+  { label: "Anime", value: 3 },
+  { label: "Rock", value: 4 },
+  { label: "Pop", value: 5 },
+  { label: "Other", value: 6 },
+  { label: "Novelty", value: 7 },
+  { label: "Hip Hop", value: 9 },
+  { label: "Electronic", value: 10 },
+  { label: "Metal", value: 11 },
+  { label: "Classical", value: 12 },
+  { label: "Folk", value: 13 },
+  { label: "Jazz", value: 14 },
+] as const;
+
+const LANGUAGE_OPTIONS = [
+  { label: "Any", value: 0 },
+  { label: "English", value: 2 },
+  { label: "Chinese", value: 4 },
+  { label: "French", value: 7 },
+  { label: "German", value: 8 },
+  { label: "Italian", value: 11 },
+  { label: "Japanese", value: 3 },
+  { label: "Korean", value: 6 },
+  { label: "Spanish", value: 10 },
+  { label: "Swedish", value: 9 },
+  { label: "Russian", value: 12 },
+  { label: "Polish", value: 13 },
+  { label: "Instrumental", value: 5 },
+  { label: "Unspecified", value: 1 },
+  { label: "Other", value: 14 },
+] as const;
+
+const SORT_OPTIONS = [
+  "default",
+  "ranked_date:desc",
+  "favourite_count:desc",
+  "play_count:desc",
+  "last_updated:desc",
+  "submitted_date:desc",
+  "beatmaps.difficulty_rating:desc",
+  "beatmaps.difficulty_rating:asc",
+  "bpm:desc",
+  "bpm:asc",
+  "title:asc",
+  "artist:asc",
+] as const;
+
+const SORT_LABELS: Record<string, string> = {
+  default: "Default",
+  "ranked_date:desc": "Ranked Date",
+  "favourite_count:desc": "Most Favourited",
+  "play_count:desc": "Most Played",
+  "last_updated:desc": "Recently Updated",
+  "submitted_date:desc": "Newest Submitted",
+  "beatmaps.difficulty_rating:desc": "Difficulty (High → Low)",
+  "beatmaps.difficulty_rating:asc": "Difficulty (Low → High)",
+  "bpm:desc": "BPM (High → Low)",
+  "bpm:asc": "BPM (Low → High)",
+  "title:asc": "Title (A → Z)",
+  "artist:asc": "Artist (A → Z)",
+};
+
+const ADVANCED_FILTER_RESET: Partial<DiscoveryFilter> = {
+  sort: "default",
+  genre: 0,
+  language: 0,
+  explicit: "show",
+  hasVideo: false,
+  hasStoryboard: false,
+  spotlight: false,
+  featuredOnly: false,
+  minStars: 0,
+  maxStars: 0,
+  minBpm: 0,
+  maxBpm: 0,
+  minAr: 0,
+  maxAr: 0,
+  minCs: 0,
+  maxCs: 0,
+  minOd: 0,
+  maxOd: 0,
+  minHp: 0,
+  maxHp: 0,
+  minLength: 0,
+  maxLength: 0,
+};
+
+function countActiveAdvancedFilters(filter: DiscoveryFilter): number {
+  let count = 0;
+  if (filter.sort && filter.sort !== "default") count++;
+  if (filter.genre > 0) count++;
+  if (filter.language > 0) count++;
+  if (filter.explicit === "hide") count++;
+  if (filter.hasVideo) count++;
+  if (filter.hasStoryboard) count++;
+  if (filter.spotlight) count++;
+  if (filter.featuredOnly) count++;
+  if (filter.minStars > 0 || filter.maxStars > 0) count++;
+  if (filter.minBpm > 0 || filter.maxBpm > 0) count++;
+  if (filter.minAr > 0 || filter.maxAr > 0) count++;
+  if (filter.minCs > 0 || filter.maxCs > 0) count++;
+  if (filter.minOd > 0 || filter.maxOd > 0) count++;
+  if (filter.minHp > 0 || filter.maxHp > 0) count++;
+  if (filter.minLength > 0 || filter.maxLength > 0) count++;
+  return count;
+}
+
+function FilterChip({
+  label,
+  active,
+  theme,
+  onClick,
+}: {
+  label: string;
+  active: boolean;
+  theme: Theme;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer"
+      style={{
+        background: active ? theme.primary : theme.secondary,
+        color: active ? theme.primaryForeground : theme.mutedForeground,
+      }}
+    >
+      {label}
+    </button>
+  );
+}
+
+interface VirtualRowRange {
+  rowIndex: number;
+  startIdx: number;
+  endIdx: number;
+  top: number;
+}
+
 function useVirtualGrid<T>({
   items,
   containerRef,
@@ -63,15 +266,17 @@ function useVirtualGrid<T>({
   const [columns, setColumns] = useState(2);
   const [rowRange, setRowRange] = useState<[number, number]>([0, 10]);
 
+  const itemsLengthRef = useRef(items.length);
+  const prevItemsRef = useRef(items);
+
   const stateRef = useRef({
     columns: 2,
     containerHeight: 800,
-    scrollTop: 0,
     totalRows: 0,
     rowRange: [0, 10] as [number, number],
   });
 
-  // Responsive columns and container dimensions via ResizeObserver
+  // Responsive columns and container dimensions via ResizeObserver (independent of items length)
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -91,26 +296,37 @@ function useVirtualGrid<T>({
         setColumns(cols);
       }
 
-      const totalR = Math.ceil(items.length / cols);
+      const totalR = Math.ceil(itemsLengthRef.current / cols);
       stateRef.current.totalRows = totalR;
       const sTop = el.scrollTop;
       const start = Math.max(0, Math.floor(sTop / rowHeight) - overscan);
       const end = Math.min(totalR, Math.ceil((sTop + height) / rowHeight) + overscan);
-      stateRef.current.rowRange = [start, end];
-      setRowRange([start, end]);
+      const curr = stateRef.current.rowRange;
+      if (start !== curr[0] || end !== curr[1]) {
+        stateRef.current.rowRange = [start, end];
+        setRowRange([start, end]);
+      }
     };
 
     updateDimensions();
 
+    let resizeRafId: number | null = null;
     const ro = new ResizeObserver(() => {
-      updateDimensions();
+      if (resizeRafId !== null) return;
+      resizeRafId = requestAnimationFrame(() => {
+        resizeRafId = null;
+        updateDimensions();
+      });
     });
     ro.observe(el);
 
-    return () => ro.disconnect();
-  }, [containerRef, rowHeight, overscan, items.length]);
+    return () => {
+      ro.disconnect();
+      if (resizeRafId !== null) cancelAnimationFrame(resizeRafId);
+    };
+  }, [containerRef, rowHeight, overscan]);
 
-  // High-performance scroll listener: ONLY updates React state when row range changes
+  // High-performance scroll listener: only updates React state when row range changes
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -121,7 +337,6 @@ function useVirtualGrid<T>({
       rafId = requestAnimationFrame(() => {
         rafId = null;
         const sTop = el.scrollTop;
-        stateRef.current.scrollTop = sTop;
         const {
           containerHeight: height,
           totalRows: totalR,
@@ -144,9 +359,17 @@ function useVirtualGrid<T>({
     };
   }, [containerRef, rowHeight, overscan]);
 
-  // Resync row range when items list changes
+  // Resync row range and reset scroll offset when items list swaps
   useEffect(() => {
+    itemsLengthRef.current = items.length;
     const el = containerRef.current;
+    if (prevItemsRef.current !== items) {
+      prevItemsRef.current = items;
+      if (el && el.scrollTop !== 0) {
+        el.scrollTop = 0;
+      }
+    }
+
     const sTop = el ? el.scrollTop : 0;
     const height = stateRef.current.containerHeight;
     const cols = stateRef.current.columns;
@@ -155,24 +378,33 @@ function useVirtualGrid<T>({
 
     const start = Math.max(0, Math.floor(sTop / rowHeight) - overscan);
     const end = Math.min(totalR, Math.ceil((sTop + height) / rowHeight) + overscan);
-    stateRef.current.rowRange = [start, end];
-    setRowRange([start, end]);
+    const curr = stateRef.current.rowRange;
+    if (start !== curr[0] || end !== curr[1]) {
+      stateRef.current.rowRange = [start, end];
+      setRowRange([start, end]);
+    }
   }, [items, rowHeight, overscan, containerRef]);
 
   const totalRows = Math.ceil(items.length / columns);
   const totalHeight = totalRows * rowHeight;
 
   const [startRow, endRow] = rowRange;
-  const visibleRows: { rowIndex: number; rowItems: T[]; top: number }[] = [];
-  for (let r = startRow; r < endRow; r++) {
-    const startIdx = r * columns;
-    const endIdx = Math.min(items.length, startIdx + columns);
-    visibleRows.push({
-      rowIndex: r,
-      rowItems: items.slice(startIdx, endIdx),
-      top: r * rowHeight,
-    });
-  }
+  const visibleRows = useMemo(() => {
+    const rows: VirtualRowRange[] = [];
+    for (let r = startRow; r < endRow; r++) {
+      const startIdx = r * columns;
+      const endIdx = Math.min(items.length, startIdx + columns);
+      if (startIdx < endIdx) {
+        rows.push({
+          rowIndex: r,
+          startIdx,
+          endIdx,
+          top: r * rowHeight,
+        });
+      }
+    }
+    return rows;
+  }, [items.length, startRow, endRow, columns, rowHeight]);
 
   return {
     columns,
@@ -197,7 +429,7 @@ export function DiscoveryPage({
   beatmaps: BeatmapsetItem[];
   loading: boolean;
   filter: DiscoveryFilter;
-  onFilterChange: (patch: Partial<DiscoveryFilter>) => void;
+  onFilterChange: (patch: Partial<DiscoveryFilter>, immediate?: boolean) => void;
   onSearch: () => void;
   onDownload: (set: BeatmapsetItem, noVideo: boolean) => void;
   onDirectURI?: (uri: string) => void;
@@ -206,7 +438,6 @@ export function DiscoveryPage({
   downloadingSetIds: Set<number>;
 }) {
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   // Local persistent favorites list
   const [favoriteIds, setFavoriteIds] = useState<Set<number>>(() => {
@@ -232,49 +463,10 @@ export function DiscoveryPage({
     });
   }, []);
 
-  const modeButtons = [
-    { label: "All Modes", value: -1 },
-    { label: "osu!", value: 0 },
-    { label: "Taiko", value: 1 },
-    { label: "Catch", value: 2 },
-    { label: "Mania", value: 3 },
-  ];
-
-  const statusButtons = [
-    { label: "Ranked", value: "ranked" },
-    { label: "Loved", value: "loved" },
-    { label: "Qualified", value: "qualified" },
-    { label: "All Status", value: "all" },
-  ];
-
-  // High-performance virtualization
-  const { columns, totalHeight, visibleRows } = useVirtualGrid({
-    items: beatmaps,
-    containerRef: scrollContainerRef,
-    rowHeight: 128,
-    overscan: 2,
-  });
-
-  // Lifted difficulty drawer state: only 1 card drawer open at a time, 0 reflow of siblings
-  const [openDiffsSetId, setOpenDiffsSetId] = useState<number | null>(null);
-
-  const handleOpenDiffs = useCallback((id: number) => {
-    setOpenDiffsSetId(id);
-  }, []);
-
-  const handleCloseDiffs = useCallback((id: number) => {
-    setOpenDiffsSetId((curr) => (curr === id ? null : curr));
-  }, []);
+  const activeFilterCount = countActiveAdvancedFilters(filter);
 
   return (
     <div className="flex flex-col h-full overflow-hidden p-6 gap-4">
-      {/* Hardware-accelerated CSS keyframes for difficulty drawer */}
-      <style>{`
-        @keyframes dosumaDrawerIn {
-          from { opacity: 0; transform: translateY(-4px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
-      `}</style>
       {/* Search Header Bar */}
       <div className="flex flex-col gap-3 shrink-0">
         <div className="flex items-center gap-3">
@@ -284,11 +476,11 @@ export function DiscoveryPage({
             </span>
             <input
               type="text"
-              placeholder="Search beatmap title, artist, or mapper..."
+              placeholder="Search beatmap title, artist, mapper, or tags..."
               value={filter.query}
               onChange={(e) => onFilterChange({ query: e.target.value })}
               onKeyDown={(e) => e.key === "Enter" && onSearch()}
-              className="w-full h-11 pl-10 pr-4 rounded-xl text-sm outline-none transition-all placeholder:opacity-50 shadow-xs focus:ring-2 focus:ring-primary/40"
+              className="w-full h-11 pl-10 pr-4 rounded-xl text-sm outline-none transition-shadow placeholder:opacity-50 focus:ring-2 focus:ring-primary/40"
               style={{
                 background: theme.card,
                 color: theme.foreground,
@@ -309,9 +501,10 @@ export function DiscoveryPage({
           </Button>
 
           <Button
-            variant="outline"
-            onClick={() => setShowAdvanced(!showAdvanced)}
-            className="h-11 px-4 rounded-xl shrink-0 flex items-center gap-2 shadow-xs transition-colors"
+            type="button"
+            variant="secondary"
+            onClick={() => setShowAdvanced((v) => !v)}
+            className="h-11 px-4 rounded-xl shrink-0 flex items-center gap-2 transition-colors shadow-none"
             style={{
               background: showAdvanced ? theme.accent : theme.secondary,
               color: showAdvanced ? theme.accentForeground : theme.foreground,
@@ -319,21 +512,30 @@ export function DiscoveryPage({
           >
             <Icon name="filter" size={16} />
             <span>Filters</span>
+            {activeFilterCount > 0 && (
+              <span
+                className="px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none"
+                style={{
+                  background: theme.primary,
+                  color: theme.primaryForeground,
+                }}
+              >
+                {activeFilterCount}
+              </span>
+            )}
           </Button>
         </div>
 
-        {/* Filter Pills & Toggles */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
-          {/* Modes */}
-          <div className="flex items-center gap-1.5 overflow-x-auto py-0.5">
-            {modeButtons.map((btn) => (
+        {/* Mode, Categories & No Video Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
+          {/* Mode */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {MODE_BUTTONS.map((btn) => (
               <button
                 key={btn.value}
-                onClick={() => {
-                  onFilterChange({ mode: btn.value });
-                  onSearch();
-                }}
-                className="px-3.5 py-1.5 rounded-xl text-xs font-medium transition-all shadow-xs cursor-pointer"
+                type="button"
+                onClick={() => onFilterChange({ mode: btn.value }, true)}
+                className="px-3 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer"
                 style={{
                   background: filter.mode === btn.value ? theme.primary : theme.secondary,
                   color:
@@ -345,17 +547,15 @@ export function DiscoveryPage({
             ))}
           </div>
 
-          {/* Status & Video Toggle */}
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1">
-              {statusButtons.map((btn) => (
+          {/* Categories & No Video Toggle */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1">
+              {STATUS_BUTTONS.map((btn) => (
                 <button
                   key={btn.value}
-                  onClick={() => {
-                    onFilterChange({ status: btn.value });
-                    onSearch();
-                  }}
-                  className="px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer"
+                  type="button"
+                  onClick={() => onFilterChange({ status: btn.value }, true)}
+                  className="px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer"
                   style={{
                     background: filter.status === btn.value ? theme.secondary : "transparent",
                     color: filter.status === btn.value ? theme.foreground : theme.mutedForeground,
@@ -369,143 +569,565 @@ export function DiscoveryPage({
             <Separator orientation="vertical" className="h-4 mx-1" />
 
             <button
+              type="button"
+              role="switch"
+              aria-checked={filter.noVideo}
+              aria-label="No Video"
               onClick={() => onFilterChange({ noVideo: !filter.noVideo })}
               title={
-                filter.noVideo ? "Downloading without video (mini)" : "Downloading with full video"
+                filter.noVideo
+                  ? "No Video is On: downloads omit background video"
+                  : "No Video is Off: downloads include background video"
               }
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs transition-colors shadow-xs cursor-pointer"
+              className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer select-none"
               style={{
-                background: filter.noVideo ? theme.accent : theme.secondary,
-                color: filter.noVideo ? theme.accentForeground : theme.mutedForeground,
+                background: theme.secondary,
+                color: filter.noVideo ? theme.foreground : theme.mutedForeground,
               }}
             >
               <Icon name={filter.noVideo ? "videoOff" : "video"} size={14} />
-              <span>{filter.noVideo ? "No Video" : "With Video"}</span>
+              <span>No Video</span>
+              <SwitchIndicator checked={filter.noVideo} size="sm" showStateText />
             </button>
           </div>
         </div>
-
-        {/* Animated Advanced Filter Drawer */}
-        <AnimatePresence>
-          {showAdvanced && (
-            <motion.div
-              initial={{ opacity: 0, height: 0, overflow: "hidden" }}
-              animate={{ opacity: 1, height: "auto", overflow: "hidden" }}
-              exit={{ opacity: 0, height: 0, overflow: "hidden" }}
-              transition={snappy}
-            >
-              <div
-                className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 p-4 rounded-2xl shadow-xs"
-                style={{ background: theme.card }}
-              >
-                <ScrubbableNumberInput
-                  label="Min Stars (★)"
-                  value={filter.minStars}
-                  placeholder="0.0"
-                  min={0}
-                  max={12}
-                  step={0.5}
-                  precision={1}
-                  theme={theme}
-                  onChange={(val) => onFilterChange({ minStars: val })}
-                />
-                <ScrubbableNumberInput
-                  label="Max Stars (★)"
-                  value={filter.maxStars}
-                  placeholder="10.0+"
-                  min={0}
-                  max={15}
-                  step={0.5}
-                  precision={1}
-                  theme={theme}
-                  onChange={(val) => onFilterChange({ maxStars: val })}
-                />
-                <ScrubbableNumberInput
-                  label="Min BPM"
-                  value={filter.minBpm}
-                  placeholder="e.g. 160"
-                  min={0}
-                  max={400}
-                  step={10}
-                  precision={0}
-                  theme={theme}
-                  onChange={(val) => onFilterChange({ minBpm: val })}
-                />
-                <ScrubbableNumberInput
-                  label="Max BPM"
-                  value={filter.maxBpm}
-                  placeholder="e.g. 240"
-                  min={0}
-                  max={500}
-                  step={10}
-                  precision={0}
-                  theme={theme}
-                  onChange={(val) => onFilterChange({ maxBpm: val })}
-                />
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
       </div>
 
-      <Separator className="my-0.5" />
+      <Separator />
 
-      {/* Beatmaps Virtualized Viewport */}
-      <div ref={scrollContainerRef} className="flex-1 min-h-0 overflow-y-auto pr-1">
-        {loading ? (
-          <div className="flex flex-col items-center justify-center h-64 gap-3 opacity-60">
-            <Icon name="refresh" size={28} className="animate-spin" />
-            <p className="text-sm font-medium">Fetching beatmaps from mirror...</p>
-          </div>
-        ) : beatmaps.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-64 gap-2 opacity-50">
-            <Icon name="music" size={36} />
-            <p className="text-sm">No beatmaps found. Try another search or filter.</p>
-          </div>
-        ) : (
-          <div className="relative w-full pb-36" style={{ height: totalHeight }}>
-            {visibleRows.map((row) => {
-              const isRowActive = row.rowItems.some((s) => s.id === openDiffsSetId);
-              return (
-                <div
-                  key={row.rowIndex}
-                  className={`absolute left-0 right-0 grid gap-3.5 hover:z-50 ${
-                    columns === 3 ? "grid-cols-3" : columns === 2 ? "grid-cols-2" : "grid-cols-1"
-                  }`}
-                  style={{
-                    top: row.top,
-                    height: 114,
-                    zIndex: isRowActive ? 50 : undefined,
-                  }}
-                >
-                  {row.rowItems.map((set) => (
-                    <BeatmapCard
-                      key={set.id}
-                      set={set}
-                      theme={theme}
-                      showDiffs={openDiffsSetId === set.id}
-                      onOpenDiffs={handleOpenDiffs}
-                      onCloseDiffs={handleCloseDiffs}
-                      isPlaying={playingSetId === set.id}
-                      isDownloading={downloadingSetIds.has(set.id)}
-                      isFav={favoriteIds.has(set.id)}
-                      noVideo={filter.noVideo}
-                      onTogglePlay={onTogglePlay}
-                      onToggleFavorite={toggleFavorite}
-                      onDownload={onDownload}
-                    />
-                  ))}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+      {/* Expanded osu!-style Filters (no box, no button/card outlines, matching separator lines) */}
+      {showAdvanced && (
+        <>
+          <AdvancedFiltersPanel
+            filter={filter}
+            activeFilterCount={activeFilterCount}
+            theme={theme}
+            onFilterChange={onFilterChange}
+          />
+          <Separator />
+        </>
+      )}
+
+      {/* Memoized Virtualized Grid isolated from search-input keystrokes */}
+      <BeatmapGrid
+        beatmaps={beatmaps}
+        loading={loading}
+        theme={theme}
+        playingSetId={playingSetId}
+        downloadingSetIds={downloadingSetIds}
+        favoriteIds={favoriteIds}
+        noVideo={filter.noVideo}
+        onTogglePlay={onTogglePlay}
+        onToggleFavorite={toggleFavorite}
+        onDownload={onDownload}
+      />
     </div>
   );
 }
 
-// Optimized Beatmap Card with Dynamic Right Dock and Theme Colors
+const AdvancedFiltersPanel = memo(function AdvancedFiltersPanel({
+  filter,
+  activeFilterCount,
+  theme,
+  onFilterChange,
+}: {
+  filter: DiscoveryFilter;
+  activeFilterCount: number;
+  theme: Theme;
+  onFilterChange: (patch: Partial<DiscoveryFilter>, immediate?: boolean) => void;
+}) {
+  return (
+    <div
+      className="shrink-0 flex flex-col gap-3"
+      style={{ animation: "dosumaDrawerIn 0.12s ease-out forwards" }}
+    >
+      {/* Sort & Reset Row (kept outside overflow-y-auto so Dropdown never clips) */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <span className="text-xs font-medium" style={{ color: theme.mutedForeground }}>
+            Sort By
+          </span>
+          <Dropdown
+            className="w-[210px] shadow-none"
+            value={filter.sort || "default"}
+            options={SORT_OPTIONS}
+            render={(opt) => SORT_LABELS[opt] ?? "Default"}
+            onChange={(sort) => onFilterChange({ sort }, true)}
+            theme={theme}
+          />
+        </div>
+
+        {activeFilterCount > 0 && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => onFilterChange(ADVANCED_FILTER_RESET, true)}
+            className="h-8 px-2.5 text-xs flex items-center gap-1.5"
+          >
+            <Icon name="reset" size={13} />
+            <span>Clear Filters</span>
+          </Button>
+        )}
+      </div>
+
+      <Separator />
+
+      {/* Scrollable Filter Rows & Stat Ranges */}
+      <div className="flex flex-col gap-3 max-h-[34vh] overflow-y-auto pr-1">
+        {/* Explicit Content */}
+        <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3">
+          <span
+            className="w-28 shrink-0 text-xs font-medium"
+            style={{ color: theme.mutedForeground }}
+          >
+            Explicit Content
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <FilterChip
+              label="Hide"
+              active={filter.explicit === "hide"}
+              theme={theme}
+              onClick={() => onFilterChange({ explicit: "hide" }, true)}
+            />
+            <FilterChip
+              label="Show"
+              active={filter.explicit === "show"}
+              theme={theme}
+              onClick={() => onFilterChange({ explicit: "show" }, true)}
+            />
+          </div>
+        </div>
+
+        {/* Genre */}
+        <div className="flex flex-col sm:flex-row sm:items-start gap-1.5 sm:gap-3">
+          <span
+            className="w-28 shrink-0 text-xs font-medium sm:pt-1"
+            style={{ color: theme.mutedForeground }}
+          >
+            Genre
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {GENRE_OPTIONS.map((opt) => (
+              <FilterChip
+                key={opt.value}
+                label={opt.label}
+                active={filter.genre === opt.value}
+                theme={theme}
+                onClick={() => onFilterChange({ genre: opt.value }, true)}
+              />
+            ))}
+          </div>
+        </div>
+
+        {/* Language */}
+        <div className="flex flex-col sm:flex-row sm:items-start gap-1.5 sm:gap-3">
+          <span
+            className="w-28 shrink-0 text-xs font-medium sm:pt-1"
+            style={{ color: theme.mutedForeground }}
+          >
+            Language
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {LANGUAGE_OPTIONS.map((opt) => (
+              <FilterChip
+                key={opt.value}
+                label={opt.label}
+                active={filter.language === opt.value}
+                theme={theme}
+                onClick={() => onFilterChange({ language: opt.value }, true)}
+              />
+            ))}
+          </div>
+        </div>
+
+        {/* Extra */}
+        <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3">
+          <span
+            className="w-28 shrink-0 text-xs font-medium"
+            style={{ color: theme.mutedForeground }}
+          >
+            Extra
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <FilterChip
+              label="Has Video"
+              active={filter.hasVideo}
+              theme={theme}
+              onClick={() => onFilterChange({ hasVideo: !filter.hasVideo }, true)}
+            />
+            <FilterChip
+              label="Has Storyboard"
+              active={filter.hasStoryboard}
+              theme={theme}
+              onClick={() => onFilterChange({ hasStoryboard: !filter.hasStoryboard }, true)}
+            />
+            <FilterChip
+              label="Spotlight"
+              active={filter.spotlight}
+              theme={theme}
+              onClick={() => onFilterChange({ spotlight: !filter.spotlight }, true)}
+            />
+            <FilterChip
+              label="Featured Artist"
+              active={filter.featuredOnly}
+              theme={theme}
+              onClick={() => onFilterChange({ featuredOnly: !filter.featuredOnly }, true)}
+            />
+          </div>
+        </div>
+
+        <Separator />
+
+        {/* Beatmap Difficulty & Stat Ranges */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+          <ScrubbableNumberInput
+            label="Min Stars (★)"
+            value={filter.minStars}
+            placeholder="0.0"
+            min={0}
+            max={15}
+            step={0.5}
+            precision={1}
+            theme={theme}
+            onChange={(val) => onFilterChange({ minStars: val })}
+          />
+          <ScrubbableNumberInput
+            label="Max Stars (★)"
+            value={filter.maxStars}
+            placeholder="15.0"
+            min={0}
+            max={15}
+            step={0.5}
+            precision={1}
+            theme={theme}
+            onChange={(val) => onFilterChange({ maxStars: val })}
+          />
+          <ScrubbableNumberInput
+            label="Min BPM"
+            value={filter.minBpm}
+            placeholder="0"
+            min={0}
+            max={500}
+            step={10}
+            precision={0}
+            theme={theme}
+            onChange={(val) => onFilterChange({ minBpm: val })}
+          />
+          <ScrubbableNumberInput
+            label="Max BPM"
+            value={filter.maxBpm}
+            placeholder="500"
+            min={0}
+            max={500}
+            step={10}
+            precision={0}
+            theme={theme}
+            onChange={(val) => onFilterChange({ maxBpm: val })}
+          />
+          <ScrubbableNumberInput
+            label="Min AR"
+            value={filter.minAr}
+            placeholder="0.0"
+            min={0}
+            max={10}
+            step={0.5}
+            precision={1}
+            theme={theme}
+            onChange={(val) => onFilterChange({ minAr: val })}
+          />
+          <ScrubbableNumberInput
+            label="Max AR"
+            value={filter.maxAr}
+            placeholder="10.0"
+            min={0}
+            max={10}
+            step={0.5}
+            precision={1}
+            theme={theme}
+            onChange={(val) => onFilterChange({ maxAr: val })}
+          />
+          <ScrubbableNumberInput
+            label="Min CS"
+            value={filter.minCs}
+            placeholder="0.0"
+            min={0}
+            max={10}
+            step={0.5}
+            precision={1}
+            theme={theme}
+            onChange={(val) => onFilterChange({ minCs: val })}
+          />
+          <ScrubbableNumberInput
+            label="Max CS"
+            value={filter.maxCs}
+            placeholder="10.0"
+            min={0}
+            max={10}
+            step={0.5}
+            precision={1}
+            theme={theme}
+            onChange={(val) => onFilterChange({ maxCs: val })}
+          />
+          <ScrubbableNumberInput
+            label="Min OD"
+            value={filter.minOd}
+            placeholder="0.0"
+            min={0}
+            max={10}
+            step={0.5}
+            precision={1}
+            theme={theme}
+            onChange={(val) => onFilterChange({ minOd: val })}
+          />
+          <ScrubbableNumberInput
+            label="Max OD"
+            value={filter.maxOd}
+            placeholder="10.0"
+            min={0}
+            max={10}
+            step={0.5}
+            precision={1}
+            theme={theme}
+            onChange={(val) => onFilterChange({ maxOd: val })}
+          />
+          <ScrubbableNumberInput
+            label="Min HP"
+            value={filter.minHp}
+            placeholder="0.0"
+            min={0}
+            max={10}
+            step={0.5}
+            precision={1}
+            theme={theme}
+            onChange={(val) => onFilterChange({ minHp: val })}
+          />
+          <ScrubbableNumberInput
+            label="Max HP"
+            value={filter.maxHp}
+            placeholder="10.0"
+            min={0}
+            max={10}
+            step={0.5}
+            precision={1}
+            theme={theme}
+            onChange={(val) => onFilterChange({ maxHp: val })}
+          />
+          <ScrubbableNumberInput
+            label="Min Len (s)"
+            value={filter.minLength}
+            placeholder="0"
+            min={0}
+            max={3600}
+            step={15}
+            precision={0}
+            theme={theme}
+            onChange={(val) => onFilterChange({ minLength: val })}
+          />
+          <ScrubbableNumberInput
+            label="Max Len (s)"
+            value={filter.maxLength}
+            placeholder="3600"
+            min={0}
+            max={3600}
+            step={15}
+            precision={0}
+            theme={theme}
+            onChange={(val) => onFilterChange({ maxLength: val })}
+          />
+        </div>
+      </div>
+    </div>
+  );
+});
+
+const BeatmapGrid = memo(function BeatmapGrid({
+  beatmaps,
+  loading,
+  theme,
+  playingSetId,
+  downloadingSetIds,
+  favoriteIds,
+  noVideo,
+  onTogglePlay,
+  onToggleFavorite,
+  onDownload,
+}: {
+  beatmaps: BeatmapsetItem[];
+  loading: boolean;
+  theme: Theme;
+  playingSetId: number | null;
+  downloadingSetIds: Set<number>;
+  favoriteIds: Set<number>;
+  noVideo: boolean;
+  onTogglePlay: (set: BeatmapsetItem) => void;
+  onToggleFavorite: (id: number) => void;
+  onDownload: (set: BeatmapsetItem, noVideo: boolean) => void;
+}) {
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const [openDiffsState, setOpenDiffsState] = useState<{
+    setId: number;
+    list: BeatmapsetItem[];
+  } | null>(null);
+
+  const openDiffsSetId =
+    openDiffsState && openDiffsState.list === beatmaps ? openDiffsState.setId : null;
+
+  const handleOpenDiffs = useCallback(
+    (id: number) => {
+      setOpenDiffsState({ setId: id, list: beatmaps });
+    },
+    [beatmaps],
+  );
+
+  const handleCloseDiffs = useCallback((id: number) => {
+    setOpenDiffsState((curr) => (curr && curr.setId === id ? null : curr));
+  }, []);
+
+  const { columns, totalHeight, visibleRows } = useVirtualGrid({
+    items: beatmaps,
+    containerRef: scrollContainerRef,
+    rowHeight: 128,
+    overscan: 2,
+  });
+
+  return (
+    <div ref={scrollContainerRef} className="flex-1 min-h-0 overflow-y-auto pr-1">
+      {loading && beatmaps.length === 0 ? (
+        <div className="flex flex-col items-center justify-center h-64 gap-3 opacity-60">
+          <Icon name="refresh" size={28} className="animate-spin" />
+          <p className="text-sm font-medium">Fetching beatmaps from mirror...</p>
+        </div>
+      ) : beatmaps.length === 0 ? (
+        <div className="flex flex-col items-center justify-center h-64 gap-2 opacity-50">
+          <Icon name="music" size={36} />
+          <p className="text-sm">No beatmaps found. Try another search or filter.</p>
+        </div>
+      ) : (
+        <div
+          className={`relative w-full pb-36 transition-opacity duration-150 ${
+            loading ? "opacity-65" : "opacity-100"
+          }`}
+          style={{ height: totalHeight }}
+        >
+          {visibleRows.map((row) => {
+            let activeDiffSetId: number | null = null;
+            let activePlayingSetId: number | null = null;
+            let dlMask = 0;
+            let favMask = 0;
+            for (let i = 0; i < row.endIdx - row.startIdx; i++) {
+              const id = beatmaps[row.startIdx + i].id;
+              if (id === openDiffsSetId) activeDiffSetId = id;
+              if (id === playingSetId) activePlayingSetId = id;
+              if (downloadingSetIds.has(id)) dlMask |= 1 << i;
+              if (favoriteIds.has(id)) favMask |= 1 << i;
+            }
+
+            return (
+              <BeatmapRow
+                key={row.rowIndex}
+                items={beatmaps}
+                startIdx={row.startIdx}
+                endIdx={row.endIdx}
+                top={row.top}
+                columns={columns}
+                theme={theme}
+                noVideo={noVideo}
+                activeDiffSetId={activeDiffSetId}
+                activePlayingSetId={activePlayingSetId}
+                dlMask={dlMask}
+                favMask={favMask}
+                onOpenDiffs={handleOpenDiffs}
+                onCloseDiffs={handleCloseDiffs}
+                onTogglePlay={onTogglePlay}
+                onToggleFavorite={onToggleFavorite}
+                onDownload={onDownload}
+              />
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+});
+
+const BeatmapRow = memo(function BeatmapRow({
+  items,
+  startIdx,
+  endIdx,
+  top,
+  columns,
+  theme,
+  noVideo,
+  activeDiffSetId,
+  activePlayingSetId,
+  dlMask,
+  favMask,
+  onOpenDiffs,
+  onCloseDiffs,
+  onTogglePlay,
+  onToggleFavorite,
+  onDownload,
+}: {
+  items: BeatmapsetItem[];
+  startIdx: number;
+  endIdx: number;
+  top: number;
+  columns: number;
+  theme: Theme;
+  noVideo: boolean;
+  activeDiffSetId: number | null;
+  activePlayingSetId: number | null;
+  dlMask: number;
+  favMask: number;
+  onOpenDiffs: (id: number) => void;
+  onCloseDiffs: (id: number) => void;
+  onTogglePlay: (set: BeatmapsetItem) => void;
+  onToggleFavorite: (id: number) => void;
+  onDownload: (set: BeatmapsetItem, noVideo: boolean) => void;
+}) {
+  const isRowActive = activeDiffSetId !== null;
+  const rowCards = [];
+  for (let i = startIdx; i < endIdx; i++) {
+    const bit = 1 << (i - startIdx);
+    const set = items[i];
+    rowCards.push(
+      <BeatmapCard
+        key={set.id}
+        set={set}
+        theme={theme}
+        showDiffs={activeDiffSetId === set.id}
+        onOpenDiffs={onOpenDiffs}
+        onCloseDiffs={onCloseDiffs}
+        isPlaying={activePlayingSetId === set.id}
+        isDownloading={(dlMask & bit) !== 0}
+        isFav={(favMask & bit) !== 0}
+        noVideo={noVideo}
+        onTogglePlay={onTogglePlay}
+        onToggleFavorite={onToggleFavorite}
+        onDownload={onDownload}
+      />,
+    );
+  }
+
+  return (
+    <div
+      className={`absolute top-0 left-0 right-0 grid gap-3.5 ${
+        columns === 3 ? "grid-cols-3" : columns === 2 ? "grid-cols-2" : "grid-cols-1"
+      }`}
+      style={{
+        transform: `translate3d(0, ${top}px, 0)`,
+        height: 114,
+        contain: isRowActive ? "layout style" : "layout style paint",
+        zIndex: isRowActive ? 50 : undefined,
+      }}
+    >
+      {rowCards}
+    </div>
+  );
+});
+
+// Pure CSS hover card (zero React state on hover, zero backdrop-blur, zero shadow/width reflow)
 const BeatmapCard = memo(
   function BeatmapCard({
     set,
@@ -534,52 +1156,39 @@ const BeatmapCard = memo(
     onToggleFavorite: (id: number) => void;
     onDownload: (set: BeatmapsetItem, noVideo: boolean) => void;
   }) {
-    const [isHovered, setIsHovered] = useState(false);
-
-    // Auto-close EVERYTHING when mouse leaves the card (or its floating drawer)
-    const handleCardMouseLeave = () => {
-      setIsHovered(false);
-      onCloseDiffs(set.id);
-    };
-
     const diffs = set.difficulties || [];
     const statusStyle = getStatusStyle(set.status);
     const primaryMode = diffs.length > 0 ? diffs[0].mode : 0;
 
-    // Pure theme colors (Zero custom/hardcoded colors!)
     const bottomBg = theme.card;
     const topBg = theme.secondary;
     const drawerBg = theme.card;
     const textTitle = theme.foreground;
     const textSub = theme.mutedForeground;
     const textMuted = theme.mutedForeground;
-    const borderColor = theme.border;
 
     return (
       <div
-        onMouseEnter={() => setIsHovered(true)}
-        onMouseLeave={handleCardMouseLeave}
-        className={`relative select-none ${showDiffs ? "z-50" : isHovered ? "z-30" : "z-10"}`}
+        onMouseLeave={showDiffs ? () => onCloseDiffs(set.id) : undefined}
+        className={`group/card relative select-none ${showDiffs ? "z-50" : ""}`}
       >
-        {/* Outer Container (Bottom background using theme.card, forms the right dock lip) */}
+        {/* Outer Container (forms the right dock lip via bottomBg, no borders/outlines) */}
         <div
-          className={`relative flex items-stretch h-[114px] transition-shadow duration-150 ${
-            showDiffs
-              ? "rounded-t-2xl rounded-b-none shadow-2xl"
-              : "rounded-2xl shadow-xs hover:shadow-lg"
+          className={`relative flex items-stretch h-[114px] overflow-hidden ${
+            showDiffs ? "rounded-t-2xl rounded-b-none" : "rounded-2xl"
           }`}
           style={{
             background: bottomBg,
           }}
         >
-          {/* Front Card Body (Top background using theme.secondary, sits over bottom layer) */}
+          {/* Front Card Body */}
           <div
-            className={`flex-1 min-w-0 flex items-stretch overflow-hidden z-10 ${
-              showDiffs ? "rounded-t-2xl rounded-b-none" : "rounded-2xl"
+            className={`flex-1 min-w-0 flex items-stretch overflow-hidden ${
+              showDiffs ? "rounded-tl-2xl rounded-tr-xl" : "rounded-l-2xl rounded-r-xl"
             }`}
             style={{ background: topBg }}
           >
-            {/* Left: Thumbnail Cover Image (No card background image, only left side) */}
+            {/* Left: Thumbnail Cover Image */}
             <div
               className="relative w-28 sm:w-32 shrink-0 overflow-hidden"
               style={{ background: theme.muted }}
@@ -587,21 +1196,18 @@ const BeatmapCard = memo(
               <img
                 src={set.coverUrl}
                 alt={set.title}
-                loading="lazy"
+                width={128}
+                height={114}
                 decoding="async"
-                // @ts-expect-error fetchpriority attribute
-                fetchpriority="low"
+                draggable={false}
                 className="w-full h-full object-cover"
-                onError={(e) => {
-                  (e.target as HTMLImageElement).src =
-                    "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='400' height='200' fill='%23222'></svg>";
-                }}
+                onError={handleCoverError}
               />
 
               {/* Video Filmstrip Badge */}
               {set.hasVideo && (
                 <div
-                  className="absolute top-2 left-2 size-5 rounded-md flex items-center justify-center shadow-xs"
+                  className="absolute top-2 left-2 size-5 rounded-md flex items-center justify-center"
                   style={{
                     background: theme.background,
                     color: theme.foreground,
@@ -613,8 +1219,9 @@ const BeatmapCard = memo(
                 </div>
               )}
 
-              {/* Audio Preview Play Button Overlay: appears on hover or when playing */}
+              {/* Audio Preview Play Button Overlay: pure CSS hover reveal (no backdrop-blur) */}
               <button
+                type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   onTogglePlay(set);
@@ -622,39 +1229,28 @@ const BeatmapCard = memo(
                 title={isPlaying ? "Pause Audio Preview" : "Play Audio Preview"}
                 className={`absolute inset-0 flex items-center justify-center transition-opacity duration-150 cursor-pointer ${
                   isPlaying
-                    ? "opacity-100"
-                    : isHovered
-                      ? "opacity-100"
-                      : "opacity-0 pointer-events-none"
+                    ? "opacity-100 pointer-events-auto"
+                    : "opacity-0 pointer-events-none group-hover/card:opacity-100 group-hover/card:pointer-events-auto group-focus-within/card:opacity-100 group-focus-within/card:pointer-events-auto"
                 }`}
                 style={{
                   background: isPlaying ? "transparent" : "rgba(0, 0, 0, 0.35)",
                 }}
               >
                 <div
-                  className={`size-9 rounded-full flex items-center justify-center shadow-lg transition-transform hover:scale-105 active:scale-95 ${
-                    isPlaying
-                      ? "bg-primary text-primary-foreground"
-                      : "backdrop-blur-xs opacity-90 hover:opacity-100"
-                  }`}
-                  style={
-                    !isPlaying
-                      ? {
-                          background: theme.background,
-                          color: theme.foreground,
-                        }
-                      : undefined
-                  }
+                  className="size-9 rounded-full flex items-center justify-center"
+                  style={{
+                    background: isPlaying ? theme.primary : theme.background,
+                    color: isPlaying ? theme.primaryForeground : theme.foreground,
+                  }}
                 >
                   <Icon name={isPlaying ? "pause" : "play"} size={16} />
                 </div>
               </button>
             </div>
 
-            {/* Middle Info Column: Balanced 12px top and bottom padding */}
+            {/* Middle Info Column */}
             <div className="flex-1 py-3 px-3.5 flex flex-col justify-between min-w-0 pr-2">
               <div className="flex flex-col gap-0.5">
-                {/* Title */}
                 <h3
                   className="font-bold text-sm sm:text-[15px] leading-tight truncate"
                   style={{ color: textTitle }}
@@ -663,7 +1259,6 @@ const BeatmapCard = memo(
                   {set.title}
                 </h3>
 
-                {/* Artist & Mapper */}
                 <p
                   className="text-xs truncate leading-tight"
                   style={{ color: textSub }}
@@ -675,7 +1270,6 @@ const BeatmapCard = memo(
                   <span className="font-medium opacity-95">{set.creator}</span>
                 </p>
 
-                {/* Map Statistics: ALWAYS SHOWS in both hovered and unhovered states! */}
                 <div
                   className="flex items-center gap-2.5 text-[11px] leading-tight pt-0.5"
                   style={{ color: textMuted }}
@@ -701,9 +1295,8 @@ const BeatmapCard = memo(
 
               {/* Bottom: Status Badge + Official osu! Mode Icon + Difficulty Pills */}
               <div className="flex items-center gap-2">
-                {/* Status Pill - Fixed uniform width so all badges align identically */}
                 <span
-                  className="w-[78px] h-5 rounded-full text-[10px] font-black tracking-wider uppercase shrink-0 flex items-center justify-center text-center shadow-xs"
+                  className="w-[78px] h-5 rounded-full text-[10px] font-black tracking-wider uppercase shrink-0 flex items-center justify-center text-center"
                   style={{
                     background: statusStyle.bg,
                     color: statusStyle.text,
@@ -712,7 +1305,6 @@ const BeatmapCard = memo(
                   {set.status}
                 </span>
 
-                {/* Official osu! Mode Icon + Difficulty Pills Row (Hover to open floating drawer) */}
                 <div
                   onMouseEnter={() => onOpenDiffs(set.id)}
                   onClick={() => (showDiffs ? onCloseDiffs(set.id) : onOpenDiffs(set.id))}
@@ -727,7 +1319,7 @@ const BeatmapCard = memo(
                     {diffs.slice(0, 10).map((d) => (
                       <span
                         key={d.id}
-                        className="w-1.5 sm:w-2 h-3.5 rounded-full transition-transform hover:scale-130 shadow-xs"
+                        className="w-1.5 sm:w-2 h-3.5 rounded-full"
                         style={{ background: getStarColor(d.starRating) }}
                         title={`${d.version} (${d.starRating.toFixed(2)}★)`}
                       />
@@ -746,45 +1338,41 @@ const BeatmapCard = memo(
             </div>
           </div>
 
-          {/* Right Dock Area: w-3.5 (14px) when unhovered, expands snugly to w-8 (32px) on hover */}
+          {/* Static 14px right lip spacer (zero width reflow on hover) */}
+          <div className="w-3.5 shrink-0" aria-hidden="true" />
+
+          {/* Compositor-only sliding right action dock (translateX + opacity) */}
           <div
-            className={`shrink-0 flex flex-col items-center justify-between py-3 rounded-r-2xl transition-[width] duration-150 ease-out overflow-hidden ${
-              isHovered ? "w-8 px-1" : "w-3.5 px-0"
+            className={`absolute inset-y-0 right-0 z-20 w-8 py-3 px-1 flex flex-col items-center justify-between transition-[transform,opacity] duration-150 ease-out ${
+              showDiffs
+                ? "translate-x-0 opacity-100 pointer-events-auto"
+                : "translate-x-4 opacity-0 pointer-events-none group-hover/card:translate-x-0 group-hover/card:opacity-100 group-hover/card:pointer-events-auto group-focus-within/card:translate-x-0 group-focus-within/card:opacity-100 group-focus-within/card:pointer-events-auto"
             }`}
+            style={{ background: bottomBg }}
           >
-            {/* Heart Favorite Button */}
             <button
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 onToggleFavorite(set.id);
               }}
-              tabIndex={isHovered ? 0 : -1}
-              aria-hidden={!isHovered}
-              className={`size-6 rounded-md flex items-center justify-center transition-all duration-150 cursor-pointer ${
-                isHovered
-                  ? "opacity-100 pointer-events-auto scale-100"
-                  : "opacity-0 pointer-events-none scale-75"
-              } ${isFav ? "text-pink-500 bg-pink-500/15" : "hover:text-pink-400 hover:bg-accent"}`}
+              className={`size-6 rounded-md flex items-center justify-center transition-colors duration-150 cursor-pointer ${
+                isFav ? "text-pink-500 bg-pink-500/15" : "hover:text-pink-400 hover:bg-accent"
+              }`}
               style={!isFav ? { color: textMuted } : undefined}
               title={isFav ? "Favorited" : "Add to favorites"}
             >
               <Icon name={isFav ? "heartFilled" : "heart"} size={14} />
             </button>
 
-            {/* Download Button */}
             <button
+              type="button"
               disabled={isDownloading}
-              tabIndex={isHovered ? 0 : -1}
-              aria-hidden={!isHovered}
               onClick={(e) => {
                 e.stopPropagation();
                 onDownload(set, noVideo);
               }}
-              className={`size-6 rounded-md flex items-center justify-center transition-all duration-150 cursor-pointer disabled:opacity-50 hover:bg-accent ${
-                isHovered
-                  ? "opacity-100 pointer-events-auto scale-100"
-                  : "opacity-0 pointer-events-none scale-75"
-              }`}
+              className="size-6 rounded-md flex items-center justify-center transition-colors duration-150 cursor-pointer disabled:opacity-50 hover:bg-accent"
               style={{ color: textMuted }}
               title={
                 isDownloading
@@ -803,22 +1391,18 @@ const BeatmapCard = memo(
           </div>
         </div>
 
-        {/* FLOATING Difficulty Drawer - Pure CSS hardware-accelerated slide-in (0 Framer Motion overhead) */}
+        {/* Floating Difficulty Drawer (no border/outline, matches top separator line inside) */}
         {showDiffs && (
           <div
-            className="absolute top-full left-0 right-0 z-50 rounded-b-2xl shadow-2xl px-4 py-3"
+            className="absolute top-full left-0 right-0 z-50 rounded-b-2xl px-4 py-3 shadow-lg"
             style={{
               background: drawerBg,
               animation: "dosumaDrawerIn 0.12s ease-out forwards",
             }}
           >
-            {/* Header: Difficulties count & Date */}
             <div
-              className="flex items-center justify-between pb-2 text-[11px] border-b mb-2"
-              style={{
-                color: textMuted,
-                borderColor: borderColor,
-              }}
+              className="flex items-center justify-between pb-2 text-[11px]"
+              style={{ color: textMuted }}
             >
               <span className="font-semibold" style={{ color: theme.foreground }}>
                 Difficulties ({diffs.length})
@@ -835,28 +1419,25 @@ const BeatmapCard = memo(
                 </span>
               )}
             </div>
+            <Separator className="mb-2" />
 
-            {/* Difficulties List */}
             <div className="flex flex-col gap-1.5 max-h-56 overflow-y-auto pr-1">
               {diffs.map((d) => (
                 <div
                   key={d.id}
                   className="flex items-center gap-2.5 py-1 px-2 rounded-lg hover:bg-accent transition-colors text-xs"
                 >
-                  {/* Official osu! Mode Icon for this specific difficulty */}
                   <span style={{ color: textMuted }}>
                     <OsuModeIcon mode={d.mode} size={15} />
                   </span>
 
-                  {/* Star Rating Pill */}
                   <span
-                    className="px-2 py-0.5 rounded-full font-bold text-[11px] text-black shrink-0 min-w-[52px] text-center shadow-xs"
+                    className="px-2 py-0.5 rounded-full font-bold text-[11px] text-black shrink-0 min-w-[52px] text-center"
                     style={{ background: getStarColor(d.starRating) }}
                   >
                     ★ {d.starRating.toFixed(2)}
                   </span>
 
-                  {/* Difficulty Name */}
                   <span
                     className="font-medium truncate flex-1"
                     style={{ color: theme.foreground }}
@@ -865,7 +1446,6 @@ const BeatmapCard = memo(
                     {d.version}
                   </span>
 
-                  {/* Mini specs */}
                   <div
                     className="flex items-center gap-2 text-[10px] shrink-0"
                     style={{ color: textMuted }}
@@ -885,7 +1465,7 @@ const BeatmapCard = memo(
   },
   (prev, next) => {
     return (
-      prev.set.id === next.set.id &&
+      prev.set === next.set &&
       prev.showDiffs === next.showDiffs &&
       prev.isPlaying === next.isPlaying &&
       prev.isDownloading === next.isDownloading &&

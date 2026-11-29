@@ -81,12 +81,34 @@ export interface SearchFilter {
   query: string;
   /** -1 = all, 0 = osu, 1 = taiko, 2 = catch, 3 = mania */
   mode: number;
-  /** "all", "ranked", "loved", "qualified", "pending", "graveyard" */
+  /** "all", "leaderboard", "ranked", "qualified", "loved", "pending", "wip", "graveyard" */
   status: string;
+  /** "", "ranked_date:desc", "favourite_count:desc", etc. */
+  sort: string;
+  /** 0 = any, 1..14 = osu! genre IDs */
+  genre: number;
+  /** 0 = any, 1..14 = osu! language IDs */
+  language: number;
+  /** "show" (all), "hide" (exclude nsfw) */
+  explicit: string;
+  hasVideo: boolean;
+  hasStoryboard: boolean;
+  spotlight: boolean;
+  featuredOnly: boolean;
   minStars: number;
   maxStars: number;
   minBpm: number;
   maxBpm: number;
+  minAr: number;
+  maxAr: number;
+  minCs: number;
+  maxCs: number;
+  minOd: number;
+  maxOd: number;
+  minHp: number;
+  maxHp: number;
+  minLength: number;
+  maxLength: number;
   page: number;
 }
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isMyGo } from "mygo-runtime";
 import {
   DEFAULT_FONT,
@@ -272,6 +272,147 @@ export function useProtocol() {
   return { registered, toggle };
 }
 
+const MAX_SEARCH_CACHE_ENTRIES = 30;
+
+const STATUS_TO_NUMERIC: Record<string, string> = {
+  ranked: "1",
+  approved: "2",
+  qualified: "3",
+  loved: "4",
+  pending: "0",
+  wip: "-1",
+  graveyard: "-2",
+};
+
+function diffMatchesTarget(b: any, target: SearchParams): boolean {
+  if (target.minStars > 0 && b.difficulty_rating < target.minStars) return false;
+  if (target.maxStars > 0 && b.difficulty_rating > target.maxStars) return false;
+  if (target.minAr > 0 && b.ar < target.minAr) return false;
+  if (target.maxAr > 0 && b.ar > target.maxAr) return false;
+  if (target.minCs > 0 && b.cs < target.minCs) return false;
+  if (target.maxCs > 0 && b.cs > target.maxCs) return false;
+  if (target.minOd > 0 && b.accuracy < target.minOd) return false;
+  if (target.maxOd > 0 && b.accuracy > target.maxOd) return false;
+  if (target.minHp > 0 && b.drain < target.minHp) return false;
+  if (target.maxHp > 0 && b.drain > target.maxHp) return false;
+  if (target.minLength > 0 && b.total_length < target.minLength) return false;
+  if (target.maxLength > 0 && b.total_length > target.maxLength) return false;
+  return true;
+}
+
+function mapCatboyItems(raw: any[], target: SearchParams): BeatmapsetItem[] {
+  const result: BeatmapsetItem[] = [];
+  for (const r of raw) {
+    const status = String(r.status || "").toLowerCase();
+    if (
+      target.status === "leaderboard" &&
+      status !== "ranked" &&
+      status !== "approved" &&
+      status !== "qualified" &&
+      status !== "loved"
+    ) {
+      continue;
+    }
+    if (target.explicit === "hide" && Boolean(r.nsfw)) continue;
+    const genreId = r.genre_id ?? r.genre?.id ?? 0;
+    if (target.genre > 0 && genreId !== target.genre) continue;
+    const langId = r.language_id ?? r.language?.id ?? 0;
+    if (target.language > 0 && langId !== target.language) continue;
+    if (target.hasVideo && !r.video) continue;
+    if (target.hasStoryboard && !r.storyboard) continue;
+    if (target.spotlight && !r.spotlight) continue;
+    if (target.featuredOnly && r.track_id == null) continue;
+
+    const rawDiffs = (Array.isArray(r.beatmaps) ? r.beatmaps : []).filter(
+      (b: any) => target.mode < 0 || b.mode_int === target.mode,
+    );
+    if (rawDiffs.length === 0) continue;
+    if (!rawDiffs.some((b: any) => diffMatchesTarget(b, target))) continue;
+
+    const diffs = rawDiffs
+      .map((b: any) => ({
+        id: b.id,
+        version: b.version,
+        starRating: b.difficulty_rating,
+        mode: b.mode_int,
+        bpm: b.bpm,
+        cs: b.cs,
+        ar: b.ar,
+        od: b.accuracy,
+        hp: b.drain,
+        length: b.total_length,
+      }))
+      .sort((a: any, b: any) => a.starRating - b.starRating);
+
+    const bpm = r.bpm || diffs[0].bpm || 0;
+    if (target.minBpm > 0 && bpm < target.minBpm) continue;
+    if (target.maxBpm > 0 && bpm > target.maxBpm) continue;
+
+    result.push({
+      id: r.id,
+      title: r.title,
+      artist: r.artist,
+      creator: r.creator,
+      status: r.status,
+      bpm,
+      coverUrl: `https://assets.ppy.sh/beatmaps/${r.id}/covers/list.jpg`,
+      previewUrl: `https://b.ppy.sh/preview/${r.id}.mp3`,
+      hasVideo: Boolean(r.video),
+      favourites: r.favourites ?? r.favourite_count ?? 0,
+      playCount: r.playCount ?? r.play_count ?? 0,
+      date: r.date ?? "",
+      difficulties: diffs,
+    });
+  }
+
+  if (target.sort === "favourite_count:desc") {
+    result.sort((a, b) => (b.favourites ?? 0) - (a.favourites ?? 0));
+  } else if (target.sort === "play_count:desc") {
+    result.sort((a, b) => (b.playCount ?? 0) - (a.playCount ?? 0));
+  } else if (target.sort === "bpm:desc") {
+    result.sort((a, b) => b.bpm - a.bpm);
+  } else if (target.sort === "bpm:asc") {
+    result.sort((a, b) => a.bpm - b.bpm);
+  } else if (target.sort === "title:asc") {
+    result.sort((a, b) => a.title.localeCompare(b.title));
+  } else if (target.sort === "artist:asc") {
+    result.sort((a, b) => a.artist.localeCompare(b.artist));
+  }
+  return result;
+}
+
+interface SearchParams {
+  query: string;
+  mode: number;
+  status: string;
+  sort: string;
+  genre: number;
+  language: number;
+  explicit: "show" | "hide";
+  hasVideo: boolean;
+  hasStoryboard: boolean;
+  spotlight: boolean;
+  featuredOnly: boolean;
+  minStars: number;
+  maxStars: number;
+  minBpm: number;
+  maxBpm: number;
+  minAr: number;
+  maxAr: number;
+  minCs: number;
+  maxCs: number;
+  minOd: number;
+  maxOd: number;
+  minHp: number;
+  maxHp: number;
+  minLength: number;
+  maxLength: number;
+}
+
+function getSearchCacheKey(f: SearchParams): string {
+  return JSON.stringify(f);
+}
+
 // Beatmap search hook
 export function useBeatmapDiscovery(defaultNoVideo = false) {
   const desktop = isMyGo();
@@ -281,151 +422,190 @@ export function useBeatmapDiscovery(defaultNoVideo = false) {
     query: "",
     mode: -1,
     status: "ranked",
+    sort: "default",
+    genre: 0,
+    language: 0,
+    explicit: "show",
+    hasVideo: false,
+    hasStoryboard: false,
+    spotlight: false,
+    featuredOnly: false,
     minStars: 0,
     maxStars: 0,
     minBpm: 0,
     maxBpm: 0,
+    minAr: 0,
+    maxAr: 0,
+    minCs: 0,
+    maxCs: 0,
+    minOd: 0,
+    maxOd: 0,
+    minHp: 0,
+    maxHp: 0,
+    minLength: 0,
+    maxLength: 0,
     noVideo: defaultNoVideo,
   });
 
-  const search = useCallback(async () => {
-    setLoading(true);
-    try {
-      if (desktop) {
-        const res = await BeatmapService.search({
-          query: filter.query,
-          mode: filter.mode,
-          status: filter.status,
-          minStars: filter.minStars,
-          maxStars: filter.maxStars,
-          minBpm: filter.minBpm,
-          maxBpm: filter.maxBpm,
-          page: 1,
-        });
-        setBeatmaps(res.beatmaps || []);
-      } else {
-        const params = new URLSearchParams();
-        if (filter.query) params.set("q", filter.query);
-        if (filter.mode >= 0) params.set("m", String(filter.mode));
-        if (filter.status && filter.status !== "all") params.set("s", filter.status);
+  const searchParams = useMemo<SearchParams>(
+    () => ({
+      query: filter.query.trim(),
+      mode: filter.mode,
+      status: filter.status,
+      sort: filter.sort,
+      genre: filter.genre,
+      language: filter.language,
+      explicit: filter.explicit,
+      hasVideo: filter.hasVideo,
+      hasStoryboard: filter.hasStoryboard,
+      spotlight: filter.spotlight,
+      featuredOnly: filter.featuredOnly,
+      minStars: filter.minStars,
+      maxStars: filter.maxStars,
+      minBpm: filter.minBpm,
+      maxBpm: filter.maxBpm,
+      minAr: filter.minAr,
+      maxAr: filter.maxAr,
+      minCs: filter.minCs,
+      maxCs: filter.maxCs,
+      minOd: filter.minOd,
+      maxOd: filter.maxOd,
+      minHp: filter.minHp,
+      maxHp: filter.maxHp,
+      minLength: filter.minLength,
+      maxLength: filter.maxLength,
+    }),
+    [
+      filter.query,
+      filter.mode,
+      filter.status,
+      filter.sort,
+      filter.genre,
+      filter.language,
+      filter.explicit,
+      filter.hasVideo,
+      filter.hasStoryboard,
+      filter.spotlight,
+      filter.featuredOnly,
+      filter.minStars,
+      filter.maxStars,
+      filter.minBpm,
+      filter.maxBpm,
+      filter.minAr,
+      filter.maxAr,
+      filter.minCs,
+      filter.maxCs,
+      filter.minOd,
+      filter.maxOd,
+      filter.minHp,
+      filter.maxHp,
+      filter.minLength,
+      filter.maxLength,
+    ],
+  );
 
-        const res = await fetch(`https://catboy.best/api/v2/search?${params.toString()}`, {
-          headers: { "User-Agent": "Dosuma/0.1.0" },
-        });
-        if (res.ok) {
-          const raw = await res.json();
-          const items: BeatmapsetItem[] = raw.map((r: any) => ({
-            id: r.id,
-            title: r.title,
-            artist: r.artist,
-            creator: r.creator,
-            status: r.status,
-            bpm: r.bpm || (r.beatmaps?.[0]?.bpm ?? 0),
-            coverUrl: `https://assets.ppy.sh/beatmaps/${r.id}/covers/card.jpg`,
-            previewUrl: `https://b.ppy.sh/preview/${r.id}.mp3`,
-            hasVideo: Boolean(r.video),
-            favourites: r.favourites ?? r.favourite_count ?? 0,
-            playCount: r.playCount ?? r.play_count ?? 0,
-            date: r.date ?? "",
-            difficulties: (r.beatmaps || []).map((b: any) => ({
-              id: b.id,
-              version: b.version,
-              starRating: b.difficulty_rating,
-              mode: b.mode_int,
-              bpm: b.bpm,
-              cs: b.cs,
-              ar: b.ar,
-              od: b.accuracy,
-              hp: b.drain,
-              length: b.total_length,
-            })),
-          }));
-          setBeatmaps(items);
-        }
-      }
-    } catch {
-      // ignore
-    } finally {
-      setLoading(false);
-    }
-  }, [desktop, filter]);
-
-  const updateFilter = useCallback((patch: Partial<DiscoveryFilter>) => {
-    setFilter((prev) => ({ ...prev, ...patch }));
-  }, []);
+  const latestSearchParamsRef = useRef<SearchParams>(searchParams);
+  const immediateSearchRef = useRef(true);
+  const debounceTimerRef = useRef<number | null>(null);
+  const requestSeqRef = useRef(0);
+  const searchCacheRef = useRef<Map<string, BeatmapsetItem[]>>(new Map());
 
   useEffect(() => {
-    let cancelled = false;
+    latestSearchParamsRef.current = searchParams;
+  }, [searchParams]);
 
-    const timer = setTimeout(async () => {
+  const executeSearch = useCallback(
+    async (target: SearchParams, bypassCache = false) => {
+      const cacheKey = getSearchCacheKey(target);
+      if (!bypassCache) {
+        const cached = searchCacheRef.current.get(cacheKey);
+        if (cached) {
+          requestSeqRef.current += 1;
+          setBeatmaps(cached);
+          setLoading(false);
+          return;
+        }
+      }
+
+      const reqId = ++requestSeqRef.current;
+      setLoading(true);
       try {
-        setLoading(true);
+        let items: BeatmapsetItem[] | null = null;
         if (desktop) {
           const res = await BeatmapService.search({
-            query: filter.query,
-            mode: filter.mode,
-            status: filter.status,
-            minStars: filter.minStars,
-            maxStars: filter.maxStars,
-            minBpm: filter.minBpm,
-            maxBpm: filter.maxBpm,
+            ...target,
             page: 1,
           });
-          if (!cancelled) setBeatmaps(res.beatmaps || []);
+          items = res.beatmaps || [];
         } else {
           const params = new URLSearchParams();
-          if (filter.query) params.set("q", filter.query);
-          if (filter.mode >= 0) params.set("m", String(filter.mode));
-          if (filter.status && filter.status !== "all") params.set("s", filter.status);
+          if (target.query) params.set("q", target.query);
+          if (target.mode >= 0) params.set("mode", String(target.mode));
+          if (target.status && target.status !== "all" && target.status !== "leaderboard") {
+            const code = STATUS_TO_NUMERIC[target.status.toLowerCase()];
+            if (code) params.set("status", code);
+          }
 
           const res = await fetch(`https://catboy.best/api/v2/search?${params.toString()}`, {
             headers: { "User-Agent": "Dosuma/0.1.0" },
           });
-          if (res.ok && !cancelled) {
+          if (res.ok) {
             const raw = await res.json();
-            const items: BeatmapsetItem[] = raw.map((r: any) => ({
-              id: r.id,
-              title: r.title,
-              artist: r.artist,
-              creator: r.creator,
-              status: r.status,
-              bpm: r.bpm || (r.beatmaps?.[0]?.bpm ?? 0),
-              coverUrl: `https://assets.ppy.sh/beatmaps/${r.id}/covers/card.jpg`,
-              previewUrl: `https://b.ppy.sh/preview/${r.id}.mp3`,
-              hasVideo: Boolean(r.video),
-              favourites: r.favourites ?? r.favourite_count ?? 0,
-              playCount: r.playCount ?? r.play_count ?? 0,
-              date: r.date ?? "",
-              difficulties: (r.beatmaps || []).map((b: any) => ({
-                id: b.id,
-                version: b.version,
-                starRating: b.difficulty_rating,
-                mode: b.mode_int,
-                bpm: b.bpm,
-                cs: b.cs,
-                ar: b.ar,
-                od: b.accuracy,
-                hp: b.drain,
-                length: b.total_length,
-              })),
-            }));
-            setBeatmaps(items);
+            items = mapCatboyItems(raw, target);
           }
         }
+
+        if (reqId !== requestSeqRef.current || items === null) return;
+
+        const cache = searchCacheRef.current;
+        if (cache.size >= MAX_SEARCH_CACHE_ENTRIES) {
+          const oldestKey = cache.keys().next().value;
+          if (oldestKey !== undefined) cache.delete(oldestKey);
+        }
+        cache.set(cacheKey, items);
+        setBeatmaps(items);
       } catch {
         // ignore
       } finally {
-        if (!cancelled) {
+        if (reqId === requestSeqRef.current) {
           setLoading(false);
         }
       }
-    }, 250);
+    },
+    [desktop],
+  );
+
+  const search = useCallback(() => {
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    void executeSearch(latestSearchParamsRef.current, true);
+  }, [executeSearch]);
+
+  const updateFilter = useCallback((patch: Partial<DiscoveryFilter>, immediate = false) => {
+    if (immediate) {
+      immediateSearchRef.current = true;
+    }
+    setFilter((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  useEffect(() => {
+    const delay = immediateSearchRef.current ? 0 : 250;
+    debounceTimerRef.current = window.setTimeout(() => {
+      debounceTimerRef.current = null;
+      immediateSearchRef.current = false;
+      void executeSearch(searchParams);
+    }, delay);
 
     return () => {
-      cancelled = true;
-      clearTimeout(timer);
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+      requestSeqRef.current += 1;
     };
-  }, [desktop, filter]);
+  }, [executeSearch, searchParams]);
 
   return {
     beatmaps,

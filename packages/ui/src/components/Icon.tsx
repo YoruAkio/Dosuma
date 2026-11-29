@@ -1,3 +1,5 @@
+import { memo } from "react";
+
 // inline tabler-style svg paths so every icon inherits currentColor
 const paths = {
   home: [
@@ -109,7 +111,7 @@ const paths = {
 
 export type IconName = keyof typeof paths;
 
-export function Icon({
+export const Icon = memo(function Icon({
   name,
   size = 18,
   color = "currentColor",
@@ -141,4 +143,4 @@ export function Icon({
       ))}
     </svg>
   );
-}
+});

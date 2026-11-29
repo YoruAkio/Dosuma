@@ -8,6 +8,7 @@ import { Badge } from "./ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
 import { Separator } from "./ui/separator";
 import { Checkbox } from "./ui/checkbox";
+import { Switch } from "./ui/switch";
 import type { SettingsTab } from "./PageHeader";
 import {
   APP_VERSION,
@@ -195,9 +196,11 @@ export function SettingsPage({
                     Automatically select mini / no-video downloads to save disk and bandwidth.
                   </div>
                 </div>
-                <Checkbox
+                <Switch
+                  aria-label='Default to "No Video"'
                   checked={settings.defaultNoVideo}
                   onCheckedChange={(checked) => onUpdateSettings({ defaultNoVideo: checked })}
+                  showStateText
                 />
               </div>
             </CardContent>

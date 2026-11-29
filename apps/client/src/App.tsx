@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useCallback, type CSSProperties } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { isMyGo } from "mygo-runtime";
 import {
   APP_VERSION,
   AppHeader,
@@ -30,7 +31,6 @@ import {
   type ThemeId,
 } from "@mygo/ui";
 import {
-  useAppRuntime,
   useAudioPreview,
   useBeatmapDiscovery,
   useDownloads,
@@ -42,10 +42,11 @@ import { BeatmapService, ProtocolService, events } from "./mygo";
 
 const APP_NAME = "Dosuma";
 const SETTINGS_PAGE_INDEX = NAV.findIndex((item) => item.id === "settings");
+const EMPTY_DOWNLOADING_IDS = new Set<number>();
 
 export default function App() {
   const { settings, fonts, update, reset } = useSettings();
-  const { desktop } = useAppRuntime();
+  const desktop = isMyGo();
 
   const [page, setPage] = useState(0);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
@@ -65,13 +66,20 @@ export default function App() {
 
   const { playingSetId, togglePlay } = useAudioPreview();
 
-  const downloadingSetIds = useMemo(() => {
-    return new Set(
+  const downloadingIdsKey = useMemo(
+    () =>
       downloads
         .filter((d) => d.status === "downloading" || d.status === "pending")
-        .map((d) => d.setId),
-    );
-  }, [downloads]);
+        .map((d) => d.setId)
+        .sort((a, b) => a - b)
+        .join(","),
+    [downloads],
+  );
+
+  const downloadingSetIds = useMemo(() => {
+    if (!downloadingIdsKey) return EMPTY_DOWNLOADING_IDS;
+    return new Set(downloadingIdsKey.split(",").map(Number));
+  }, [downloadingIdsKey]);
 
   const theme = resolveTheme(
     settings.appearance === "dark" ? settings.darkTheme : settings.lightTheme,
@@ -110,7 +118,7 @@ export default function App() {
             creator: "osu!",
             status: "ranked",
             bpm: 180,
-            coverUrl: `https://assets.ppy.sh/beatmaps/${targetSetId}/covers/card.jpg`,
+            coverUrl: `https://assets.ppy.sh/beatmaps/${targetSetId}/covers/list.jpg`,
             previewUrl: `https://b.ppy.sh/preview/${targetSetId}.mp3`,
             hasVideo: false,
             difficulties: [],
@@ -187,14 +195,18 @@ export default function App() {
     }
   }, [theme, settings.appearance]);
 
-  const themeVars = Object.fromEntries(
-    Object.entries(theme).flatMap(([key, value]) => {
-      const kebab = key.replace(/([A-Z])/g, "-$1").toLowerCase();
-      return [
-        [`--${kebab}`, value],
-        [`--color-${kebab}`, value],
-      ];
-    }),
+  const themeVars = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(theme).flatMap(([key, value]) => {
+          const kebab = key.replace(/([A-Z])/g, "-$1").toLowerCase();
+          return [
+            [`--${kebab}`, value],
+            [`--color-${kebab}`, value],
+          ];
+        }),
+      ),
+    [theme],
   );
 
   const handleDownload = useCallback(
