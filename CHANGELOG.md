@@ -4,6 +4,14 @@ All notable changes to Dosuma will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.4.1] - 2026-12-07
+
+### Fixed
+
+- Registered Dosuma properly as a Windows `osu://` protocol handler (`RegisteredApplications`, `Capabilities\URLAssociations`, dedicated `Dosuma.Uri.osu` ProgID, and `SHChangeNotify`) so it appears in Windows' app picker and Default Apps alongside `osu!` and `osu!(lazer)`.
+- Fixed false-positive protocol registration detection on Windows when `osu!` or `osu!(lazer)` is installed, preserved shared `HKCU\Software\Classes\osu` keys on unregister, and prevented duplicate cold-start URI triggers.
+- Persisted `registerProtocol` preferences on toggle and added a **Default Apps** shortcut in Settings when Windows `UserChoice` is assigned to another app.
+
 ## [0.4.0] - 2026-12-07
 
 ### Added
