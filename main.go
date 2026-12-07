@@ -17,8 +17,8 @@ import (
 func main() {
 	var initialURI string
 	for _, arg := range os.Args[1:] {
-		if strings.HasPrefix(arg, "osu://") {
-			initialURI = arg
+		if osu.IsOsuURI(arg) {
+			initialURI = strings.TrimSpace(arg)
 			break
 		}
 	}
@@ -59,6 +59,16 @@ func main() {
 			winOpts.TitleBarHeight = 44
 			winOpts.HideWindowButtons = true
 		}
+		if initialURI != "" {
+			api.SetPendingURI(initialURI)
+		}
+
+		// Auto-register protocol handler on launch if enabled in preferences
+		cfg := settings.Load()
+		if cfg.RegisterProtocol && !osu.IsProtocolRegistered() {
+			_ = osu.RegisterProtocol()
+		}
+
 		win := mygo.NewWindow(winOpts)
 
 		api.InitServices(win)
@@ -69,22 +79,6 @@ func main() {
 			win.Focus()
 			_ = api.ProtocolTriggered.Emit(win, uri)
 		})
-
-		// Auto-register protocol handler on launch if enabled in preferences
-		cfg := settings.Load()
-		if cfg.RegisterProtocol && !osu.IsProtocolRegistered() {
-			_ = osu.RegisterProtocol()
-		}
-
-		if initialURI != "" {
-			api.PendingURI = initialURI
-			go func() {
-				time.Sleep(500 * time.Millisecond)
-				win.Show()
-				win.Focus()
-				_ = api.ProtocolTriggered.Emit(win, initialURI)
-			}()
-		}
 
 		// stream a 1s heartbeat event to demonstrate go-to-frontend events
 		go func() {

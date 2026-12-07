@@ -6,6 +6,25 @@ import (
 	"testing"
 )
 
+func TestIsOsuURI(t *testing.T) {
+	tests := []struct {
+		input string
+		want  bool
+	}{
+		{"osu://b/1988753", true},
+		{"OSU://b/1988753", true},
+		{"  osu://s/12345  ", true},
+		{"https://osu.ppy.sh/b/1988753", false},
+		{"", false},
+	}
+
+	for _, tt := range tests {
+		if got := IsOsuURI(tt.input); got != tt.want {
+			t.Errorf("IsOsuURI(%q) = %v, want %v", tt.input, got, tt.want)
+		}
+	}
+}
+
 func TestParseOsuURI(t *testing.T) {
 	tests := []struct {
 		input    string
@@ -16,6 +35,8 @@ func TestParseOsuURI(t *testing.T) {
 		{"osu://s/12345", "s", 12345, false},
 		{"osu://dl/67890", "s", 67890, false},
 		{"osu://b/112233", "b", 112233, false},
+		{"osu://b/1988753", "b", 1988753, false},
+		{"OSU://B/1988753/", "b", 1988753, false},
 		{"https://osu.ppy.sh/beatmapsets/998877", "s", 998877, false},
 		{"https://osu.ppy.sh/b/445566", "b", 445566, false},
 		{"9999", "s", 9999, false},

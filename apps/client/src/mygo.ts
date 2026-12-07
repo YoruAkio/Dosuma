@@ -182,7 +182,9 @@ export const DownloadService = {
 /** ProtocolService handles osu:// URI scheme registration */
 export const ProtocolService = {
   consumePendingURI: bind<[], string>("ProtocolService.ConsumePendingURI", () => []),
+  isDefaultHandler: bind<[], boolean>("ProtocolService.IsDefaultHandler", () => []),
   isRegistered: bind<[], boolean>("ProtocolService.IsRegistered", () => []),
+  openDefaultApps: bind<[], void>("ProtocolService.OpenDefaultApps", () => []),
   parseURI: bind<[string], ParsedURI>("ProtocolService.ParseURI", (raw: string) => [raw]),
   setRegistered: bind<[boolean], void>("ProtocolService.SetRegistered", (register: boolean) => [register]),
 } as const;

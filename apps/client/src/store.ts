@@ -249,27 +249,62 @@ export function useOsuClients() {
 export function useProtocol() {
   const desktop = isMyGo();
   const [registered, setRegistered] = useState(false);
+  const [isDefault, setIsDefault] = useState(false);
+
+  const refresh = useCallback(async () => {
+    if (!desktop) return;
+    try {
+      const [reg, def] = await Promise.all([
+        ProtocolService.isRegistered(),
+        ProtocolService.isDefaultHandler(),
+      ]);
+      setRegistered(reg);
+      setIsDefault(def);
+    } catch {
+      // ignore
+    }
+  }, [desktop]);
 
   useEffect(() => {
     if (!desktop) return;
-    ProtocolService.isRegistered()
-      .then((res) => setRegistered(res))
-      .catch(() => {});
+    let cancelled = false;
+    const sync = () => {
+      void Promise.all([ProtocolService.isRegistered(), ProtocolService.isDefaultHandler()])
+        .then(([reg, def]) => {
+          if (!cancelled) {
+            setRegistered(reg);
+            setIsDefault(def);
+          }
+        })
+        .catch(() => {});
+    };
+    sync();
+    window.addEventListener("focus", sync);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", sync);
+    };
   }, [desktop]);
 
   const toggle = useCallback(
     async (enable: boolean) => {
       if (!desktop) {
         setRegistered(enable);
+        setIsDefault(enable);
         return;
       }
       await ProtocolService.setRegistered(enable);
-      setRegistered(enable);
+      await refresh();
     },
-    [desktop],
+    [desktop, refresh],
   );
 
-  return { registered, toggle };
+  const openDefaultApps = useCallback(async () => {
+    if (!desktop) return;
+    await ProtocolService.openDefaultApps();
+  }, [desktop]);
+
+  return { registered, isDefault, toggle, openDefaultApps };
 }
 
 const MAX_SEARCH_CACHE_ENTRIES = 30;

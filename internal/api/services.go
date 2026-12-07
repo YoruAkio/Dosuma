@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"dosuma/internal/downloader"
 	"dosuma/internal/fonts"
@@ -18,8 +19,16 @@ import (
 var (
 	GlobalDownloadManager *downloader.Manager
 	ActiveWindow          *mygo.Window
+	pendingURIMu          sync.Mutex
 	PendingURI            string
 )
+
+// SetPendingURI stores an initial deep link URI to be consumed once the frontend mounts.
+func SetPendingURI(uri string) {
+	pendingURIMu.Lock()
+	PendingURI = strings.TrimSpace(uri)
+	pendingURIMu.Unlock()
+}
 
 // InitServices initializes shared background managers and wires event listeners
 func InitServices(win *mygo.Window) {
@@ -216,6 +225,14 @@ func (ProtocolService) IsRegistered() bool {
 	return osu.IsProtocolRegistered()
 }
 
+func (ProtocolService) IsDefaultHandler() bool {
+	return osu.IsDefaultProtocolHandler()
+}
+
+func (ProtocolService) OpenDefaultApps() error {
+	return osu.OpenDefaultAppsSettings()
+}
+
 func (ProtocolService) SetRegistered(register bool) error {
 	if register {
 		return osu.RegisterProtocol()
@@ -232,6 +249,8 @@ func (ProtocolService) ParseURI(raw string) (ParsedURI, error) {
 }
 
 func (ProtocolService) ConsumePendingURI() string {
+	pendingURIMu.Lock()
+	defer pendingURIMu.Unlock()
 	uri := PendingURI
 	PendingURI = ""
 	return uri

@@ -42,6 +42,7 @@ export function SettingsPage({
   theme,
   clients = [],
   protocolRegistered = false,
+  protocolIsDefault = true,
   onFont,
   onZoom,
   onAppearance,
@@ -50,6 +51,7 @@ export function SettingsPage({
   onReset,
   onUpdateSettings,
   onToggleProtocol,
+  onOpenDefaultApps,
   onTestOAuth,
   onRefreshClients,
   onCheckForUpdates,
@@ -61,6 +63,7 @@ export function SettingsPage({
   theme: Theme;
   clients?: DetectedClientView[];
   protocolRegistered?: boolean;
+  protocolIsDefault?: boolean;
   onFont: (font: FontChoice) => void;
   onZoom: (zoom: number) => void;
   onAppearance: (appearance: Appearance) => void;
@@ -69,6 +72,7 @@ export function SettingsPage({
   onReset: () => void;
   onUpdateSettings: (patch: Partial<Settings>) => void;
   onToggleProtocol?: (register: boolean) => void;
+  onOpenDefaultApps?: () => void;
   onTestOAuth?: (clientId: string, clientSecret: string) => Promise<boolean>;
   onRefreshClients?: () => void;
   onCheckForUpdates?: () => void;
@@ -398,28 +402,53 @@ export function SettingsPage({
                     <span className="text-sm font-medium" style={{ color: theme.foreground }}>
                       Handle `osu://` Protocol Links
                     </span>
-                    <Badge variant={protocolRegistered ? "default" : "outline"}>
-                      {protocolRegistered ? "Active" : "Not Registered"}
+                    <Badge
+                      variant={
+                        protocolRegistered && protocolIsDefault
+                          ? "default"
+                          : protocolRegistered
+                            ? "secondary"
+                            : "outline"
+                      }
+                    >
+                      {protocolRegistered
+                        ? protocolIsDefault
+                          ? "Active"
+                          : "Registered"
+                        : "Not Registered"}
                     </Badge>
                   </div>
                   <div
                     className="text-xs opacity-70 mt-0.5"
                     style={{ color: theme.mutedForeground }}
                   >
-                    Allows browser links and desktop deep links to automatically open and download
-                    in Dosuma.
+                    {protocolRegistered && !protocolIsDefault
+                      ? "Dosuma is registered, but another app (like osu!) is currently set as the default osu:// handler in Windows."
+                      : "Allows browser links and desktop deep links to automatically open and download in Dosuma."}
                   </div>
                 </div>
-                {onToggleProtocol && (
-                  <Button
-                    size="sm"
-                    variant={protocolRegistered ? "outline" : "default"}
-                    onClick={() => onToggleProtocol(!protocolRegistered)}
-                    className="h-8 text-xs shrink-0"
-                  >
-                    {protocolRegistered ? "Unregister" : "Register Scheme"}
-                  </Button>
-                )}
+                <div className="flex items-center gap-2 shrink-0">
+                  {protocolRegistered && !protocolIsDefault && onOpenDefaultApps && (
+                    <Button
+                      size="sm"
+                      variant="default"
+                      onClick={onOpenDefaultApps}
+                      className="h-8 text-xs shrink-0"
+                    >
+                      Default Apps
+                    </Button>
+                  )}
+                  {onToggleProtocol && (
+                    <Button
+                      size="sm"
+                      variant={protocolRegistered ? "outline" : "default"}
+                      onClick={() => onToggleProtocol(!protocolRegistered)}
+                      className="h-8 text-xs shrink-0"
+                    >
+                      {protocolRegistered ? "Unregister" : "Register Scheme"}
+                    </Button>
+                  )}
+                </div>
               </div>
             </CardContent>
           </Card>
