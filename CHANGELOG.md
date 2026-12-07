@@ -4,6 +4,17 @@ All notable changes to Dosuma will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.4.0] - 2026-12-07
+
+### Added
+
+- Custom integrated titlebar with minimize, maximize/restore, and close controls on Windows and macOS (`TitleBarHidden` + `HideWindowButtons`).
+- Infinite scroll auto-fetch in Discovery that loads the next page of beatmaps as you scroll down, with deduplication and preserved scroll position.
+
+### Fixed
+
+- Prevented flashing Windows Command Prompt windows during startup and client detection by hiding console windows on background `reg` and `tasklist` calls and skipping `fc-list` on Windows.
+
 ## [0.3.1] - 2026-11-29
 
 ### Changed

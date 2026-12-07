@@ -3,7 +3,7 @@ import { defineConfig } from "mygo-cli";
 export default defineConfig({
   name: "Dosuma",
   identifier: "com.dosuma.app",
-  version: "0.3.1",
+  version: "0.4.0",
   updates: {
     publicKey: "2/sqti0GxDz+owYJMY8z18rhDdFnIRrwZ0cRVM7F+m4=",
     github: process.env.GITHUB_REPOSITORY || "yoruakio/Dosuma",
