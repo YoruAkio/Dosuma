@@ -74,7 +74,10 @@ type SearchResult struct {
 	Beatmaps []Beatmapset `json:"beatmaps"`
 	Total    int          `json:"total"`
 	Page     int          `json:"page"`
+	HasMore  bool         `json:"hasMore"`
 }
+
+const searchPageSize = 50
 
 // rawCatboyBeatmap represents individual difficulty in the mirror search result
 type rawCatboyBeatmap struct {
@@ -558,6 +561,12 @@ func parseOsuDate(approved *string, lastUpdate, submitted string) string {
 
 // SearchBeatmaps queries public beatmap mirrors with filtering and fallback
 func SearchBeatmaps(filter SearchFilter) (SearchResult, error) {
+	page := filter.Page
+	if page < 1 {
+		page = 1
+	}
+	offset := (page - 1) * searchPageSize
+
 	baseParams := url.Values{}
 	if filter.Mode >= 0 && filter.Mode <= 3 {
 		baseParams.Set("mode", strconv.Itoa(filter.Mode))
@@ -579,10 +588,8 @@ func SearchBeatmaps(filter SearchFilter) (SearchResult, error) {
 	if allowedSorts[filter.Sort] {
 		directParams.Set("sort", filter.Sort)
 	}
-	if filter.Page > 1 {
-		directParams.Set("amount", "50")
-		directParams.Set("offset", strconv.Itoa((filter.Page-1)*50))
-	}
+	directParams.Set("amount", strconv.Itoa(searchPageSize))
+	directParams.Set("offset", strconv.Itoa(offset))
 
 	reqURL := osuDirectSearchURL
 	if len(directParams) > 0 {
@@ -608,7 +615,8 @@ func SearchBeatmaps(filter SearchFilter) (SearchResult, error) {
 				return SearchResult{
 					Beatmaps: result,
 					Total:    len(result),
-					Page:     filter.Page,
+					Page:     page,
+					HasMore:  len(directSets) >= searchPageSize,
 				}, nil
 			}
 		}
@@ -622,6 +630,8 @@ func SearchBeatmaps(filter SearchFilter) (SearchResult, error) {
 	if strings.TrimSpace(filter.Query) != "" {
 		catParams.Set("q", strings.TrimSpace(filter.Query))
 	}
+	catParams.Set("amount", strconv.Itoa(searchPageSize))
+	catParams.Set("offset", strconv.Itoa(offset))
 
 	catReqURL := catboySearchURL
 	if len(catParams) > 0 {
@@ -658,7 +668,8 @@ func SearchBeatmaps(filter SearchFilter) (SearchResult, error) {
 	return SearchResult{
 		Beatmaps: result,
 		Total:    len(result),
-		Page:     filter.Page,
+		Page:     page,
+		HasMore:  len(rawSets) >= searchPageSize,
 	}, nil
 }
 

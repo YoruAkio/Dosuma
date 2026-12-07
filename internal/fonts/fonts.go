@@ -2,6 +2,7 @@ package fonts
 
 import (
 	"os/exec"
+	"runtime"
 	"sort"
 	"strings"
 )
@@ -28,27 +29,29 @@ func Installed() []string {
 }
 
 func scanPlatformFonts() []string {
-	cmd := exec.Command("fc-list", ":", "family")
-	out, err := cmd.Output()
-	if err == nil {
-		lines := strings.Split(string(out), "\n")
-		seen := make(map[string]bool)
-		var list []string
-		for _, line := range lines {
-			line = strings.TrimSpace(line)
-			if line == "" {
-				continue
-			}
-			for _, part := range strings.Split(line, ",") {
-				p := strings.TrimSpace(part)
-				if p != "" && !seen[strings.ToLower(p)] {
-					seen[strings.ToLower(p)] = true
-					list = append(list, p)
+	if runtime.GOOS != "windows" {
+		cmd := exec.Command("fc-list", ":", "family")
+		out, err := cmd.Output()
+		if err == nil {
+			lines := strings.Split(string(out), "\n")
+			seen := make(map[string]bool)
+			var list []string
+			for _, line := range lines {
+				line = strings.TrimSpace(line)
+				if line == "" {
+					continue
+				}
+				for _, part := range strings.Split(line, ",") {
+					p := strings.TrimSpace(part)
+					if p != "" && !seen[strings.ToLower(p)] {
+						seen[strings.ToLower(p)] = true
+						list = append(list, p)
+					}
 				}
 			}
-		}
-		if len(list) > 0 {
-			return list
+			if len(list) > 0 {
+				return list
+			}
 		}
 	}
 

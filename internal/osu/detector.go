@@ -73,6 +73,7 @@ func IsProcessRunning(name string) bool {
 	var cmd *exec.Cmd
 	if runtime.GOOS == "windows" {
 		cmd = exec.Command("tasklist", "/FI", "IMAGENAME eq "+name)
+		hideConsoleWindow(cmd)
 	} else {
 		cmd = exec.Command("pgrep", "-f", name)
 	}

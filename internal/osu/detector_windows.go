@@ -51,6 +51,7 @@ func detectOS() []DetectedClient {
 	}
 	if !hasStable {
 		cmd := exec.Command("reg", "query", `HKCU\Software\Classes\osu!\shell\open\command`, "/ve")
+		hideConsoleWindow(cmd)
 		if out, err := cmd.Output(); err == nil {
 			text := string(out)
 			if idx := strings.Index(text, "REG_SZ"); idx != -1 {

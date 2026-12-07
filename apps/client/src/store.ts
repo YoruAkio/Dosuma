@@ -273,6 +273,13 @@ export function useProtocol() {
 }
 
 const MAX_SEARCH_CACHE_ENTRIES = 30;
+const SEARCH_PAGE_SIZE = 50;
+
+interface SearchCacheEntry {
+  items: BeatmapsetItem[];
+  page: number;
+  hasMore: boolean;
+}
 
 const STATUS_TO_NUMERIC: Record<string, string> = {
   ranked: "1",
@@ -418,6 +425,8 @@ export function useBeatmapDiscovery(defaultNoVideo = false) {
   const desktop = isMyGo();
   const [beatmaps, setBeatmaps] = useState<BeatmapsetItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
   const [filter, setFilter] = useState<DiscoveryFilter>({
     query: "",
     mode: -1,
@@ -508,11 +517,55 @@ export function useBeatmapDiscovery(defaultNoVideo = false) {
   const immediateSearchRef = useRef(true);
   const debounceTimerRef = useRef<number | null>(null);
   const requestSeqRef = useRef(0);
-  const searchCacheRef = useRef<Map<string, BeatmapsetItem[]>>(new Map());
+  const pageRef = useRef(1);
+  const hasMoreRef = useRef(false);
+  const loadingRef = useRef(false);
+  const loadingMoreRef = useRef(false);
+  const searchCacheRef = useRef<Map<string, SearchCacheEntry>>(new Map());
 
   useEffect(() => {
     latestSearchParamsRef.current = searchParams;
   }, [searchParams]);
+
+  const fetchSearchPage = useCallback(
+    async (
+      target: SearchParams,
+      page: number,
+    ): Promise<{ items: BeatmapsetItem[]; hasMore: boolean } | null> => {
+      if (desktop) {
+        const res = await BeatmapService.search({
+          ...target,
+          page,
+        });
+        return {
+          items: res.beatmaps || [],
+          hasMore: Boolean(res.hasMore),
+        };
+      }
+
+      const params = new URLSearchParams();
+      if (target.query) params.set("q", target.query);
+      if (target.mode >= 0) params.set("mode", String(target.mode));
+      if (target.status && target.status !== "all" && target.status !== "leaderboard") {
+        const code = STATUS_TO_NUMERIC[target.status.toLowerCase()];
+        if (code) params.set("status", code);
+      }
+      params.set("amount", String(SEARCH_PAGE_SIZE));
+      params.set("offset", String((page - 1) * SEARCH_PAGE_SIZE));
+
+      const res = await fetch(`https://catboy.best/api/v2/search?${params.toString()}`, {
+        headers: { "User-Agent": "Dosuma/0.3.0" },
+      });
+      if (!res.ok) return null;
+      const raw = await res.json();
+      const rawLen = Array.isArray(raw) ? raw.length : 0;
+      return {
+        items: mapCatboyItems(raw, target),
+        hasMore: rawLen >= SEARCH_PAGE_SIZE,
+      };
+    },
+    [desktop],
+  );
 
   const executeSearch = useCallback(
     async (target: SearchParams, bypassCache = false) => {
@@ -521,59 +574,91 @@ export function useBeatmapDiscovery(defaultNoVideo = false) {
         const cached = searchCacheRef.current.get(cacheKey);
         if (cached) {
           requestSeqRef.current += 1;
-          setBeatmaps(cached);
+          pageRef.current = cached.page;
+          hasMoreRef.current = cached.hasMore;
+          loadingRef.current = false;
+          loadingMoreRef.current = false;
+          setBeatmaps(cached.items);
+          setHasMore(cached.hasMore);
           setLoading(false);
+          setLoadingMore(false);
           return;
         }
       }
 
       const reqId = ++requestSeqRef.current;
+      loadingRef.current = true;
+      loadingMoreRef.current = false;
       setLoading(true);
+      setLoadingMore(false);
       try {
-        let items: BeatmapsetItem[] | null = null;
-        if (desktop) {
-          const res = await BeatmapService.search({
-            ...target,
-            page: 1,
-          });
-          items = res.beatmaps || [];
-        } else {
-          const params = new URLSearchParams();
-          if (target.query) params.set("q", target.query);
-          if (target.mode >= 0) params.set("mode", String(target.mode));
-          if (target.status && target.status !== "all" && target.status !== "leaderboard") {
-            const code = STATUS_TO_NUMERIC[target.status.toLowerCase()];
-            if (code) params.set("status", code);
-          }
+        const result = await fetchSearchPage(target, 1);
+        if (reqId !== requestSeqRef.current || result === null) return;
 
-          const res = await fetch(`https://catboy.best/api/v2/search?${params.toString()}`, {
-            headers: { "User-Agent": "Dosuma/0.1.0" },
-          });
-          if (res.ok) {
-            const raw = await res.json();
-            items = mapCatboyItems(raw, target);
-          }
-        }
-
-        if (reqId !== requestSeqRef.current || items === null) return;
-
+        pageRef.current = 1;
+        hasMoreRef.current = result.hasMore;
         const cache = searchCacheRef.current;
         if (cache.size >= MAX_SEARCH_CACHE_ENTRIES) {
           const oldestKey = cache.keys().next().value;
           if (oldestKey !== undefined) cache.delete(oldestKey);
         }
-        cache.set(cacheKey, items);
-        setBeatmaps(items);
+        cache.set(cacheKey, {
+          items: result.items,
+          page: 1,
+          hasMore: result.hasMore,
+        });
+        setBeatmaps(result.items);
+        setHasMore(result.hasMore);
       } catch {
         // ignore
       } finally {
         if (reqId === requestSeqRef.current) {
+          loadingRef.current = false;
           setLoading(false);
         }
       }
     },
-    [desktop],
+    [fetchSearchPage],
   );
+
+  const loadMore = useCallback(async () => {
+    if (loadingRef.current || loadingMoreRef.current || !hasMoreRef.current) return;
+
+    const target = latestSearchParamsRef.current;
+    const reqId = requestSeqRef.current;
+    const nextPage = pageRef.current + 1;
+
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    try {
+      const result = await fetchSearchPage(target, nextPage);
+      if (reqId !== requestSeqRef.current || result === null) return;
+
+      pageRef.current = nextPage;
+      hasMoreRef.current = result.hasMore;
+      setHasMore(result.hasMore);
+
+      const cacheKey = getSearchCacheKey(target);
+      setBeatmaps((prev) => {
+        const seen = new Set(prev.map((item) => item.id));
+        const appended = result.items.filter((item) => !seen.has(item.id));
+        const merged = appended.length > 0 ? [...prev, ...appended] : prev;
+        searchCacheRef.current.set(cacheKey, {
+          items: merged,
+          page: nextPage,
+          hasMore: result.hasMore,
+        });
+        return merged;
+      });
+    } catch {
+      // ignore
+    } finally {
+      if (reqId === requestSeqRef.current) {
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
+      }
+    }
+  }, [fetchSearchPage]);
 
   const search = useCallback(() => {
     if (debounceTimerRef.current !== null) {
@@ -610,9 +695,12 @@ export function useBeatmapDiscovery(defaultNoVideo = false) {
   return {
     beatmaps,
     loading,
+    loadingMore,
+    hasMore,
     filter,
     updateFilter,
     search,
+    loadMore,
   };
 }
 

@@ -252,22 +252,28 @@ interface VirtualRowRange {
   top: number;
 }
 
-function useVirtualGrid<T>({
+function useVirtualGrid<T extends { id: number }>({
   items,
   containerRef,
   rowHeight = 128,
   overscan = 2,
+  onNearEnd,
 }: {
   items: T[];
   containerRef: React.RefObject<HTMLDivElement | null>;
   rowHeight?: number;
   overscan?: number;
+  onNearEnd?: () => void;
 }) {
   const [columns, setColumns] = useState(2);
   const [rowRange, setRowRange] = useState<[number, number]>([0, 10]);
 
   const itemsLengthRef = useRef(items.length);
   const prevItemsRef = useRef(items);
+  const onNearEndRef = useRef(onNearEnd);
+  useEffect(() => {
+    onNearEndRef.current = onNearEnd;
+  }, [onNearEnd]);
 
   const stateRef = useRef({
     columns: 2,
@@ -275,6 +281,14 @@ function useVirtualGrid<T>({
     totalRows: 0,
     rowRange: [0, 10] as [number, number],
   });
+
+  const checkNearEnd = useCallback((el: HTMLDivElement) => {
+    if (!onNearEndRef.current) return;
+    const distanceToBottom = el.scrollHeight - (el.scrollTop + el.clientHeight);
+    if (distanceToBottom <= 400) {
+      onNearEndRef.current();
+    }
+  }, []);
 
   // Responsive columns and container dimensions via ResizeObserver (independent of items length)
   useEffect(() => {
@@ -349,6 +363,7 @@ function useVirtualGrid<T>({
           stateRef.current.rowRange = [start, end];
           setRowRange([start, end]);
         }
+        checkNearEnd(el);
       });
     };
 
@@ -357,15 +372,18 @@ function useVirtualGrid<T>({
       el.removeEventListener("scroll", handleScroll);
       if (rafId !== null) cancelAnimationFrame(rafId);
     };
-  }, [containerRef, rowHeight, overscan]);
+  }, [containerRef, rowHeight, overscan, checkNearEnd]);
 
-  // Resync row range and reset scroll offset when items list swaps
+  // Resync row range and reset scroll offset only when results are replaced (preserve on append)
   useEffect(() => {
     itemsLengthRef.current = items.length;
     const el = containerRef.current;
-    if (prevItemsRef.current !== items) {
+    const prev = prevItemsRef.current;
+    if (prev !== items) {
+      const isAppend =
+        prev.length > 0 && items.length >= prev.length && items[0]?.id === prev[0]?.id;
       prevItemsRef.current = items;
-      if (el && el.scrollTop !== 0) {
+      if (!isAppend && el && el.scrollTop !== 0) {
         el.scrollTop = 0;
       }
     }
@@ -383,7 +401,12 @@ function useVirtualGrid<T>({
       stateRef.current.rowRange = [start, end];
       setRowRange([start, end]);
     }
-  }, [items, rowHeight, overscan, containerRef]);
+
+    if (el && items.length > 0) {
+      const id = requestAnimationFrame(() => checkNearEnd(el));
+      return () => cancelAnimationFrame(id);
+    }
+  }, [items, rowHeight, overscan, containerRef, checkNearEnd]);
 
   const totalRows = Math.ceil(items.length / columns);
   const totalHeight = totalRows * rowHeight;
@@ -417,9 +440,12 @@ export function DiscoveryPage({
   theme,
   beatmaps,
   loading,
+  loadingMore = false,
+  hasMore = false,
   filter,
   onFilterChange,
   onSearch,
+  onLoadMore,
   onDownload,
   playingSetId,
   onTogglePlay,
@@ -428,9 +454,12 @@ export function DiscoveryPage({
   theme: Theme;
   beatmaps: BeatmapsetItem[];
   loading: boolean;
+  loadingMore?: boolean;
+  hasMore?: boolean;
   filter: DiscoveryFilter;
   onFilterChange: (patch: Partial<DiscoveryFilter>, immediate?: boolean) => void;
   onSearch: () => void;
+  onLoadMore?: () => void;
   onDownload: (set: BeatmapsetItem, noVideo: boolean) => void;
   onDirectURI?: (uri: string) => void;
   playingSetId: number | null;
@@ -612,11 +641,14 @@ export function DiscoveryPage({
       <BeatmapGrid
         beatmaps={beatmaps}
         loading={loading}
+        loadingMore={loadingMore}
+        hasMore={hasMore}
         theme={theme}
         playingSetId={playingSetId}
         downloadingSetIds={downloadingSetIds}
         favoriteIds={favoriteIds}
         noVideo={filter.noVideo}
+        onLoadMore={onLoadMore}
         onTogglePlay={onTogglePlay}
         onToggleFavorite={toggleFavorite}
         onDownload={onDownload}
@@ -944,51 +976,63 @@ const AdvancedFiltersPanel = memo(function AdvancedFiltersPanel({
 const BeatmapGrid = memo(function BeatmapGrid({
   beatmaps,
   loading,
+  loadingMore,
+  hasMore,
   theme,
   playingSetId,
   downloadingSetIds,
   favoriteIds,
   noVideo,
+  onLoadMore,
   onTogglePlay,
   onToggleFavorite,
   onDownload,
 }: {
   beatmaps: BeatmapsetItem[];
   loading: boolean;
+  loadingMore: boolean;
+  hasMore: boolean;
   theme: Theme;
   playingSetId: number | null;
   downloadingSetIds: Set<number>;
   favoriteIds: Set<number>;
   noVideo: boolean;
+  onLoadMore?: () => void;
   onTogglePlay: (set: BeatmapsetItem) => void;
   onToggleFavorite: (id: number) => void;
   onDownload: (set: BeatmapsetItem, noVideo: boolean) => void;
 }) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
-  const [openDiffsState, setOpenDiffsState] = useState<{
-    setId: number;
-    list: BeatmapsetItem[];
-  } | null>(null);
+  const [openDiffsSetId, setOpenDiffsSetId] = useState<number | null>(null);
 
-  const openDiffsSetId =
-    openDiffsState && openDiffsState.list === beatmaps ? openDiffsState.setId : null;
-
-  const handleOpenDiffs = useCallback(
-    (id: number) => {
-      setOpenDiffsState({ setId: id, list: beatmaps });
-    },
-    [beatmaps],
+  const resolvedOpenDiffsSetId = useMemo(
+    () =>
+      openDiffsSetId !== null && beatmaps.some((b) => b.id === openDiffsSetId)
+        ? openDiffsSetId
+        : null,
+    [openDiffsSetId, beatmaps],
   );
 
-  const handleCloseDiffs = useCallback((id: number) => {
-    setOpenDiffsState((curr) => (curr && curr.setId === id ? null : curr));
+  const handleOpenDiffs = useCallback((id: number) => {
+    setOpenDiffsSetId(id);
   }, []);
+
+  const handleCloseDiffs = useCallback((id: number) => {
+    setOpenDiffsSetId((curr) => (curr === id ? null : curr));
+  }, []);
+
+  const handleNearEnd = useCallback(() => {
+    if (hasMore && !loading && !loadingMore) {
+      onLoadMore?.();
+    }
+  }, [hasMore, loading, loadingMore, onLoadMore]);
 
   const { columns, totalHeight, visibleRows } = useVirtualGrid({
     items: beatmaps,
     containerRef: scrollContainerRef,
     rowHeight: 128,
     overscan: 2,
+    onNearEnd: handleNearEnd,
   });
 
   return (
@@ -1004,48 +1048,63 @@ const BeatmapGrid = memo(function BeatmapGrid({
           <p className="text-sm">No beatmaps found. Try another search or filter.</p>
         </div>
       ) : (
-        <div
-          className={`relative w-full pb-36 transition-opacity duration-150 ${
-            loading ? "opacity-65" : "opacity-100"
-          }`}
-          style={{ height: totalHeight }}
-        >
-          {visibleRows.map((row) => {
-            let activeDiffSetId: number | null = null;
-            let activePlayingSetId: number | null = null;
-            let dlMask = 0;
-            let favMask = 0;
-            for (let i = 0; i < row.endIdx - row.startIdx; i++) {
-              const id = beatmaps[row.startIdx + i].id;
-              if (id === openDiffsSetId) activeDiffSetId = id;
-              if (id === playingSetId) activePlayingSetId = id;
-              if (downloadingSetIds.has(id)) dlMask |= 1 << i;
-              if (favoriteIds.has(id)) favMask |= 1 << i;
-            }
+        <>
+          <div
+            className={`relative w-full transition-opacity duration-150 ${
+              loading ? "opacity-65" : "opacity-100"
+            }`}
+            style={{ height: totalHeight }}
+          >
+            {visibleRows.map((row) => {
+              let activeDiffSetId: number | null = null;
+              let activePlayingSetId: number | null = null;
+              let dlMask = 0;
+              let favMask = 0;
+              for (let i = 0; i < row.endIdx - row.startIdx; i++) {
+                const id = beatmaps[row.startIdx + i].id;
+                if (id === resolvedOpenDiffsSetId) activeDiffSetId = id;
+                if (id === playingSetId) activePlayingSetId = id;
+                if (downloadingSetIds.has(id)) dlMask |= 1 << i;
+                if (favoriteIds.has(id)) favMask |= 1 << i;
+              }
 
-            return (
-              <BeatmapRow
-                key={row.rowIndex}
-                items={beatmaps}
-                startIdx={row.startIdx}
-                endIdx={row.endIdx}
-                top={row.top}
-                columns={columns}
-                theme={theme}
-                noVideo={noVideo}
-                activeDiffSetId={activeDiffSetId}
-                activePlayingSetId={activePlayingSetId}
-                dlMask={dlMask}
-                favMask={favMask}
-                onOpenDiffs={handleOpenDiffs}
-                onCloseDiffs={handleCloseDiffs}
-                onTogglePlay={onTogglePlay}
-                onToggleFavorite={onToggleFavorite}
-                onDownload={onDownload}
-              />
-            );
-          })}
-        </div>
+              return (
+                <BeatmapRow
+                  key={row.rowIndex}
+                  items={beatmaps}
+                  startIdx={row.startIdx}
+                  endIdx={row.endIdx}
+                  top={row.top}
+                  columns={columns}
+                  theme={theme}
+                  noVideo={noVideo}
+                  activeDiffSetId={activeDiffSetId}
+                  activePlayingSetId={activePlayingSetId}
+                  dlMask={dlMask}
+                  favMask={favMask}
+                  onOpenDiffs={handleOpenDiffs}
+                  onCloseDiffs={handleCloseDiffs}
+                  onTogglePlay={onTogglePlay}
+                  onToggleFavorite={onToggleFavorite}
+                  onDownload={onDownload}
+                />
+              );
+            })}
+          </div>
+          <div
+            className="flex items-center justify-center py-6 text-xs"
+            style={{ color: theme.mutedForeground }}
+          >
+            {loadingMore ? (
+              <span className="inline-flex items-center gap-2 opacity-80">
+                <Icon name="refresh" size={14} className="animate-spin" />
+                <span>Loading more beatmaps...</span>
+              </span>
+            ) : !hasMore ? (
+              <span className="opacity-50">End of results</span>
+            ) : null}
+          </div>
+        </>
       )}
     </div>
   );

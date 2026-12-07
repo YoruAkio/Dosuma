@@ -116,6 +116,7 @@ export interface SearchResult {
   beatmaps: Beatmapset[];
   total: number;
   page: number;
+  hasMore: boolean;
 }
 
 export interface Settings {

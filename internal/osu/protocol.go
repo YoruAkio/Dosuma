@@ -121,14 +121,17 @@ func RegisterProtocol() error {
 			return err
 		}
 		cmd1 := exec.Command("reg", "add", `HKCU\Software\Classes\osu`, "/ve", "/t", "REG_SZ", "/d", "URL:osu Protocol", "/f")
+		hideConsoleWindow(cmd1)
 		if err := cmd1.Run(); err != nil {
 			return err
 		}
 		cmd2 := exec.Command("reg", "add", `HKCU\Software\Classes\osu`, "/v", "URL Protocol", "/t", "REG_SZ", "/d", "", "/f")
+		hideConsoleWindow(cmd2)
 		if err := cmd2.Run(); err != nil {
 			return err
 		}
 		cmd3 := exec.Command("reg", "add", `HKCU\Software\Classes\osu\shell\open\command`, "/ve", "/t", "REG_SZ", "/d", fmt.Sprintf("\"%s\" \"%%1\"", exe), "/f")
+		hideConsoleWindow(cmd3)
 		return cmd3.Run()
 
 	case "linux":
@@ -181,6 +184,7 @@ func UnregisterProtocol() error {
 	switch runtime.GOOS {
 	case "windows":
 		cmd := exec.Command("reg", "delete", `HKCU\Software\Classes\osu`, "/f")
+		hideConsoleWindow(cmd)
 		return cmd.Run()
 
 	case "linux":
@@ -202,6 +206,7 @@ func IsProtocolRegistered() bool {
 	switch runtime.GOOS {
 	case "windows":
 		cmd := exec.Command("reg", "query", `HKCU\Software\Classes\osu`)
+		hideConsoleWindow(cmd)
 		return cmd.Run() == nil
 	case "linux":
 		cmd := exec.Command("xdg-mime", "query", "default", "x-scheme-handler/osu")

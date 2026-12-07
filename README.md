@@ -1,8 +1,8 @@
 <div align="center">
 
-  # Dosuma
+# Dosuma
 
-  <strong>Discover, preview, download, and auto-import beatmaps for <em>osu! stable</em> and <em>osu! lazer</em>.</strong>
+<strong>Discover, preview, download, and auto-import beatmaps for <em>osu! stable</em> and <em>osu! lazer</em>.</strong>
 
   <p>
     <a href="https://github.com/YoruAkio/Dosuma/releases/latest">
@@ -70,7 +70,6 @@ Download the `.dmg` manually from the [latest release](https://github.com/YoruAk
   - Backend compiles with `CGO_ENABLED=0`, eliminating C toolchain requirements and ensuring minimal memory usage (< 60MB RAM).
 
 ---
-
 
 ## Development
 

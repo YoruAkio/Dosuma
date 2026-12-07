@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useCallback, type CSSProperties } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
-import { isMyGo } from "mygo-runtime";
+import { currentWindow, isMyGo, runtime } from "mygo-runtime";
 import {
   APP_VERSION,
   AppHeader,
@@ -50,15 +50,42 @@ export default function App() {
 
   const [page, setPage] = useState(0);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
+  const [isMaximized, setIsMaximized] = useState(false);
+
+  const customTitleBar = useMemo(() => {
+    if (!desktop) return false;
+    try {
+      const platform = runtime().platform;
+      return platform === "win32" || platform === "darwin";
+    } catch {
+      return false;
+    }
+  }, [desktop]);
+
+  useEffect(() => {
+    if (!customTitleBar) return;
+    const syncMaximized = () => {
+      void currentWindow
+        .isMaximized()
+        .then(setIsMaximized)
+        .catch(() => {});
+    };
+    syncMaximized();
+    window.addEventListener("resize", syncMaximized);
+    return () => window.removeEventListener("resize", syncMaximized);
+  }, [customTitleBar]);
 
   const { clients, refresh: refreshClients } = useOsuClients();
   const { registered: protocolRegistered, toggle: toggleProtocol } = useProtocol();
   const {
     beatmaps,
     loading: searchLoading,
+    loadingMore,
+    hasMore,
     filter,
     updateFilter,
     search,
+    loadMore,
   } = useBeatmapDiscovery(settings.defaultNoVideo);
 
   const { downloads, startDownload, cancelDownload, clearCompleted, importDownloadedMap } =
@@ -303,6 +330,25 @@ export default function App() {
     });
   }, [desktop]);
 
+  const handleMinimizeWindow = useCallback(() => {
+    if (!customTitleBar) return;
+    void currentWindow.minimize().catch(() => {});
+  }, [customTitleBar]);
+
+  const handleToggleMaximizeWindow = useCallback(() => {
+    if (!customTitleBar) return;
+    void currentWindow
+      .toggleMaximize()
+      .then(() => currentWindow.isMaximized())
+      .then(setIsMaximized)
+      .catch(() => {});
+  }, [customTitleBar]);
+
+  const handleCloseWindow = useCallback(() => {
+    if (!customTitleBar) return;
+    void currentWindow.close().catch(() => {});
+  }, [customTitleBar]);
+
   return (
     <MotionConfig reducedMotion="user">
       <div
@@ -322,7 +368,10 @@ export default function App() {
           transition={rail}
           style={{ background: theme.sidebar }}
         >
-          <div className="flex items-center gap-3 w-full h-[30px] pl-[10px]">
+          <div
+            className="flex items-center gap-3 w-full h-[30px] pl-[10px]"
+            style={customTitleBar ? ({ "--app-region": "drag" } as CSSProperties) : undefined}
+          >
             <RailLogo src="/icon.png" alt={APP_NAME} theme={theme} />
             <AnimatePresence>
               {isRailOpen && (
@@ -390,6 +439,11 @@ export default function App() {
             onToggleTheme={() =>
               update({ appearance: settings.appearance === "dark" ? "light" : "dark" })
             }
+            customTitleBar={customTitleBar}
+            isMaximized={isMaximized}
+            onMinimize={handleMinimizeWindow}
+            onToggleMaximize={handleToggleMaximizeWindow}
+            onClose={handleCloseWindow}
           />
 
           <div
@@ -443,9 +497,12 @@ export default function App() {
                     theme={theme}
                     beatmaps={beatmaps}
                     loading={searchLoading}
+                    loadingMore={loadingMore}
+                    hasMore={hasMore}
                     filter={filter}
                     onFilterChange={updateFilter}
                     onSearch={search}
+                    onLoadMore={loadMore}
                     onDownload={handleDownload}
                     onDirectURI={handleDirectURI}
                     playingSetId={playingSetId}

@@ -160,7 +160,7 @@ func TestSearchBeatmapsCatboyFallbackEnforcesExtendedFilters(t *testing.T) {
 		t.Fatalf("SearchBeatmaps fallback failed: %v", err)
 	}
 
-	if gotCatboyQuery != "mode=2&status=1" {
+	if gotCatboyQuery != "amount=50&mode=2&offset=0&status=1" {
 		t.Errorf("unexpected catboy query string: %q", gotCatboyQuery)
 	}
 	if len(res.Beatmaps) != 1 || res.Beatmaps[0].ID != 400 {
@@ -184,5 +184,59 @@ func TestFilterBeatmapsetMatchesDiffInRange(t *testing.T) {
 	diffs, _, ok := filterBeatmapset(allDiffs, 180, SearchFilter{Mode: 0, MinStars: 5.0, MaxStars: 7.0, MinAr: 9.5})
 	if !ok || len(diffs) != 2 {
 		t.Fatalf("expected mode 0 diffs to be retained when diff 2 matches, got ok=%v diffs=%+v", ok, diffs)
+	}
+}
+
+func TestSearchBeatmapsPagination(t *testing.T) {
+	var gotQueries []string
+	directSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotQueries = append(gotQueries, r.URL.RawQuery)
+		count := 50
+		if strings.Contains(r.URL.RawQuery, "offset=50") {
+			count = 12
+		}
+		sets := make([]rawV2Set, 0, count)
+		for i := 0; i < count; i++ {
+			id := 1000 + i
+			if count == 12 {
+				id = 2000 + i
+			}
+			sets = append(sets, rawV2Set{
+				ID:      id,
+				Title:   "Map",
+				Artist:  "Artist",
+				Creator: "Mapper",
+				Status:  "ranked",
+				BPM:     180,
+				Beatmaps: []rawCatboyBeatmap{
+					{ID: id * 10, Version: "Insane", ModeInt: 0, DifficultyRating: 5.0, BPM: 180},
+				},
+			})
+		}
+		_ = json.NewEncoder(w).Encode(sets)
+	}))
+	defer directSrv.Close()
+
+	prevDirect := osuDirectSearchURL
+	osuDirectSearchURL = directSrv.URL
+	defer func() { osuDirectSearchURL = prevDirect }()
+
+	page1, err := SearchBeatmaps(SearchFilter{Mode: -1, Status: "ranked", Page: 1})
+	if err != nil {
+		t.Fatalf("page 1 search failed: %v", err)
+	}
+	if !page1.HasMore || page1.Page != 1 || len(page1.Beatmaps) != 50 {
+		t.Fatalf("unexpected page 1 result: hasMore=%v page=%d len=%d", page1.HasMore, page1.Page, len(page1.Beatmaps))
+	}
+
+	page2, err := SearchBeatmaps(SearchFilter{Mode: -1, Status: "ranked", Page: 2})
+	if err != nil {
+		t.Fatalf("page 2 search failed: %v", err)
+	}
+	if page2.HasMore || page2.Page != 2 || len(page2.Beatmaps) != 12 {
+		t.Fatalf("unexpected page 2 result: hasMore=%v page=%d len=%d", page2.HasMore, page2.Page, len(page2.Beatmaps))
+	}
+	if len(gotQueries) != 2 || !strings.Contains(gotQueries[1], "offset=50") {
+		t.Fatalf("expected second query to request offset=50, got %v", gotQueries)
 	}
 }

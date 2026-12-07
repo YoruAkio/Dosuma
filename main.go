@@ -3,6 +3,7 @@ package main
 import (
 	"log"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 
@@ -43,7 +44,7 @@ func main() {
 	)
 
 	mygo.App.WhenReady(func() {
-		win := mygo.NewWindow(mygo.WindowOptions{
+		winOpts := mygo.WindowOptions{
 			Title:           "Dosuma",
 			Width:           1120,
 			Height:          740,
@@ -52,7 +53,13 @@ func main() {
 			BackgroundColor: "light-dark(#f6f5f3, #18181b)",
 			StateKey:        "main",
 			URL:             "/",
-		})
+		}
+		if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+			winOpts.TitleBarStyle = mygo.TitleBarHidden
+			winOpts.TitleBarHeight = 44
+			winOpts.HideWindowButtons = true
+		}
+		win := mygo.NewWindow(winOpts)
 
 		api.InitServices(win)
 
