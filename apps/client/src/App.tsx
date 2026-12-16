@@ -76,12 +76,7 @@ export default function App() {
   }, [customTitleBar]);
 
   const { clients, refresh: refreshClients } = useOsuClients();
-  const {
-    registered: protocolRegistered,
-    isDefault: protocolIsDefault,
-    toggle: toggleProtocol,
-    openDefaultApps,
-  } = useProtocol();
+  const { registered: protocolRegistered, toggle: toggleProtocol } = useProtocol();
   const {
     beatmaps,
     loading: searchLoading,
@@ -320,35 +315,6 @@ export default function App() {
     [startDownload],
   );
 
-  const handleToggleProtocol = useCallback(
-    async (enable: boolean) => {
-      try {
-        await toggleProtocol(enable);
-        update({ registerProtocol: enable });
-        toast.success(
-          enable
-            ? "Registered Dosuma as an osu:// protocol handler"
-            : "Unregistered Dosuma from osu:// protocol links",
-        );
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        toast.error(`Protocol update failed: ${msg}`);
-      }
-    },
-    [toggleProtocol, update],
-  );
-
-  const handleOpenDefaultApps = useCallback(() => {
-    void openDefaultApps().catch((err: unknown) => {
-      const msg = err instanceof Error ? err.message : String(err);
-      toast.error(`Could not open Default Apps: ${msg}`);
-    });
-  }, [openDefaultApps]);
-
-  const handleTestOAuth = useCallback(async (clientId: string, clientSecret: string) => {
-    return BeatmapService.testOsuOAuth(clientId, clientSecret);
-  }, []);
-
   const handleCheckForUpdates = useCallback(() => {
     if (!desktop) {
       toast.info("Update checks are only available in the desktop app.");
@@ -498,7 +464,6 @@ export default function App() {
                     theme={theme}
                     clients={clients}
                     protocolRegistered={protocolRegistered}
-                    protocolIsDefault={protocolIsDefault}
                     onFont={(font) => update({ font })}
                     onZoom={(zoom) => update({ zoom })}
                     onAppearance={(appearance: Appearance) => update({ appearance })}
@@ -509,9 +474,7 @@ export default function App() {
                       toast.success("Preferences reset to defaults");
                     }}
                     onUpdateSettings={(patch) => update(patch)}
-                    onToggleProtocol={handleToggleProtocol}
-                    onOpenDefaultApps={handleOpenDefaultApps}
-                    onTestOAuth={handleTestOAuth}
+                    onToggleProtocol={toggleProtocol}
                     onRefreshClients={refreshClients}
                     onCheckForUpdates={handleCheckForUpdates}
                   />

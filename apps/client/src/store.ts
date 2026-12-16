@@ -62,8 +62,6 @@ function sanitizeSettings(loaded: Partial<Settings>): Settings {
       loaded.registerProtocol !== undefined
         ? Boolean(loaded.registerProtocol)
         : DEFAULT_SETTINGS.registerProtocol,
-    osuClientId: loaded.osuClientId || DEFAULT_SETTINGS.osuClientId,
-    osuClientSecret: loaded.osuClientSecret || DEFAULT_SETTINGS.osuClientSecret,
     maxConcurrentDownloads: Math.min(
       5,
       Math.max(

@@ -468,30 +468,6 @@ export function DiscoveryPage({
 }) {
   const [showAdvanced, setShowAdvanced] = useState(false);
 
-  // Local persistent favorites list
-  const [favoriteIds, setFavoriteIds] = useState<Set<number>>(() => {
-    try {
-      const stored = localStorage.getItem("dosuma.favorites");
-      return stored ? new Set(JSON.parse(stored)) : new Set();
-    } catch {
-      return new Set();
-    }
-  });
-
-  const toggleFavorite = useCallback((id: number) => {
-    setFavoriteIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      try {
-        localStorage.setItem("dosuma.favorites", JSON.stringify(Array.from(next)));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
-  }, []);
-
   const activeFilterCount = countActiveAdvancedFilters(filter);
 
   return (
@@ -646,11 +622,9 @@ export function DiscoveryPage({
         theme={theme}
         playingSetId={playingSetId}
         downloadingSetIds={downloadingSetIds}
-        favoriteIds={favoriteIds}
         noVideo={filter.noVideo}
         onLoadMore={onLoadMore}
         onTogglePlay={onTogglePlay}
-        onToggleFavorite={toggleFavorite}
         onDownload={onDownload}
       />
     </div>
@@ -981,11 +955,9 @@ const BeatmapGrid = memo(function BeatmapGrid({
   theme,
   playingSetId,
   downloadingSetIds,
-  favoriteIds,
   noVideo,
   onLoadMore,
   onTogglePlay,
-  onToggleFavorite,
   onDownload,
 }: {
   beatmaps: BeatmapsetItem[];
@@ -995,11 +967,9 @@ const BeatmapGrid = memo(function BeatmapGrid({
   theme: Theme;
   playingSetId: number | null;
   downloadingSetIds: Set<number>;
-  favoriteIds: Set<number>;
   noVideo: boolean;
   onLoadMore?: () => void;
   onTogglePlay: (set: BeatmapsetItem) => void;
-  onToggleFavorite: (id: number) => void;
   onDownload: (set: BeatmapsetItem, noVideo: boolean) => void;
 }) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -1059,13 +1029,11 @@ const BeatmapGrid = memo(function BeatmapGrid({
               let activeDiffSetId: number | null = null;
               let activePlayingSetId: number | null = null;
               let dlMask = 0;
-              let favMask = 0;
               for (let i = 0; i < row.endIdx - row.startIdx; i++) {
                 const id = beatmaps[row.startIdx + i].id;
                 if (id === resolvedOpenDiffsSetId) activeDiffSetId = id;
                 if (id === playingSetId) activePlayingSetId = id;
                 if (downloadingSetIds.has(id)) dlMask |= 1 << i;
-                if (favoriteIds.has(id)) favMask |= 1 << i;
               }
 
               return (
@@ -1081,11 +1049,9 @@ const BeatmapGrid = memo(function BeatmapGrid({
                   activeDiffSetId={activeDiffSetId}
                   activePlayingSetId={activePlayingSetId}
                   dlMask={dlMask}
-                  favMask={favMask}
                   onOpenDiffs={handleOpenDiffs}
                   onCloseDiffs={handleCloseDiffs}
                   onTogglePlay={onTogglePlay}
-                  onToggleFavorite={onToggleFavorite}
                   onDownload={onDownload}
                 />
               );
@@ -1121,11 +1087,9 @@ const BeatmapRow = memo(function BeatmapRow({
   activeDiffSetId,
   activePlayingSetId,
   dlMask,
-  favMask,
   onOpenDiffs,
   onCloseDiffs,
   onTogglePlay,
-  onToggleFavorite,
   onDownload,
 }: {
   items: BeatmapsetItem[];
@@ -1138,11 +1102,9 @@ const BeatmapRow = memo(function BeatmapRow({
   activeDiffSetId: number | null;
   activePlayingSetId: number | null;
   dlMask: number;
-  favMask: number;
   onOpenDiffs: (id: number) => void;
   onCloseDiffs: (id: number) => void;
   onTogglePlay: (set: BeatmapsetItem) => void;
-  onToggleFavorite: (id: number) => void;
   onDownload: (set: BeatmapsetItem, noVideo: boolean) => void;
 }) {
   const isRowActive = activeDiffSetId !== null;
@@ -1160,10 +1122,8 @@ const BeatmapRow = memo(function BeatmapRow({
         onCloseDiffs={onCloseDiffs}
         isPlaying={activePlayingSetId === set.id}
         isDownloading={(dlMask & bit) !== 0}
-        isFav={(favMask & bit) !== 0}
         noVideo={noVideo}
         onTogglePlay={onTogglePlay}
-        onToggleFavorite={onToggleFavorite}
         onDownload={onDownload}
       />,
     );
@@ -1196,10 +1156,8 @@ const BeatmapCard = memo(
     onCloseDiffs,
     isPlaying,
     isDownloading,
-    isFav,
     noVideo,
     onTogglePlay,
-    onToggleFavorite,
     onDownload,
   }: {
     set: BeatmapsetItem;
@@ -1209,10 +1167,8 @@ const BeatmapCard = memo(
     onCloseDiffs: (id: number) => void;
     isPlaying: boolean;
     isDownloading: boolean;
-    isFav: boolean;
     noVideo: boolean;
     onTogglePlay: (set: BeatmapsetItem) => void;
-    onToggleFavorite: (id: number) => void;
     onDownload: (set: BeatmapsetItem, noVideo: boolean) => void;
   }) {
     const diffs = set.difficulties || [];
@@ -1411,21 +1367,6 @@ const BeatmapCard = memo(
           >
             <button
               type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleFavorite(set.id);
-              }}
-              className={`size-6 rounded-md flex items-center justify-center transition-colors duration-150 cursor-pointer ${
-                isFav ? "text-pink-500 bg-pink-500/15" : "hover:text-pink-400 hover:bg-accent"
-              }`}
-              style={!isFav ? { color: textMuted } : undefined}
-              title={isFav ? "Favorited" : "Add to favorites"}
-            >
-              <Icon name={isFav ? "heartFilled" : "heart"} size={14} />
-            </button>
-
-            <button
-              type="button"
               disabled={isDownloading}
               onClick={(e) => {
                 e.stopPropagation();
@@ -1528,11 +1469,9 @@ const BeatmapCard = memo(
       prev.showDiffs === next.showDiffs &&
       prev.isPlaying === next.isPlaying &&
       prev.isDownloading === next.isDownloading &&
-      prev.isFav === next.isFav &&
       prev.noVideo === next.noVideo &&
       prev.theme === next.theme &&
       prev.onTogglePlay === next.onTogglePlay &&
-      prev.onToggleFavorite === next.onToggleFavorite &&
       prev.onDownload === next.onDownload &&
       prev.onOpenDiffs === next.onOpenDiffs &&
       prev.onCloseDiffs === next.onCloseDiffs

@@ -118,7 +118,7 @@ func (OsuDetectorService) ScanClients() []osu.DetectedClient {
 	return osu.DetectClients()
 }
 
-// BeatmapService handles search queries and official/mirror metadata
+// BeatmapService handles search queries and mirror metadata
 type BeatmapService struct{}
 
 func (BeatmapService) Search(filter SearchFilter) (SearchResult, error) {
@@ -131,10 +131,6 @@ func (BeatmapService) GetBeatmapset(setID int) (Beatmapset, error) {
 
 func (BeatmapService) ResolveBeatmap(beatmapID int) (int, error) {
 	return ResolveBeatmapID(beatmapID)
-}
-
-func (BeatmapService) TestOsuOAuth(clientID, clientSecret string) (bool, error) {
-	return VerifyOsuOAuth(clientID, clientSecret)
 }
 
 // DownloadService manages active and queued downloads

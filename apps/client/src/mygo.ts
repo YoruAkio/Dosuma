@@ -131,8 +131,6 @@ export interface Settings {
   autoImport: boolean;
   defaultNoVideo: boolean;
   registerProtocol: boolean;
-  osuClientId: string;
-  osuClientSecret: string;
   maxConcurrentDownloads: number;
 }
 
@@ -167,7 +165,6 @@ export const BeatmapService = {
   getBeatmapset: bind<[number], Beatmapset>("BeatmapService.GetBeatmapset", (setID: number) => [setID]),
   resolveBeatmap: bind<[number], number>("BeatmapService.ResolveBeatmap", (beatmapID: number) => [beatmapID]),
   search: bind<[SearchFilter], SearchResult>("BeatmapService.Search", (filter: SearchFilter) => [filter]),
-  testOsuOAuth: bind<[string, string], boolean>("BeatmapService.TestOsuOAuth", (clientID: string, clientSecret: string) => [clientID, clientSecret]),
 } as const;
 
 /** DownloadService manages active and queued downloads */

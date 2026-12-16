@@ -824,36 +824,3 @@ func ResolveBeatmapID(beatmapID int) (int, error) {
 	}
 	return res.ParentSetID, nil
 }
-
-// VerifyOsuOAuth tests credentials against official osu! API v2
-func VerifyOsuOAuth(clientID, clientSecret string) (bool, error) {
-	if strings.TrimSpace(clientID) == "" || strings.TrimSpace(clientSecret) == "" {
-		return false, fmt.Errorf("client ID and client secret are required")
-	}
-
-	data := url.Values{}
-	data.Set("client_id", strings.TrimSpace(clientID))
-	data.Set("client_secret", strings.TrimSpace(clientSecret))
-	data.Set("grant_type", "client_credentials")
-	data.Set("scope", "public")
-
-	req, err := http.NewRequest("POST", "https://osu.ppy.sh/oauth/token", strings.NewReader(data.Encode()))
-	if err != nil {
-		return false, err
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("User-Agent", "Dosuma/0.1.0")
-
-	resp, err := searchClient.Do(req)
-	if err != nil {
-		return false, fmt.Errorf("connection error: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode == http.StatusOK {
-		return true, nil
-	}
-
-	body, _ := io.ReadAll(resp.Body)
-	return false, fmt.Errorf("authentication failed (status %d): %s", resp.StatusCode, string(body))
-}

@@ -45,8 +45,6 @@ export type Settings = {
   autoImport: boolean;
   defaultNoVideo: boolean;
   registerProtocol: boolean;
-  osuClientId: string;
-  osuClientSecret: string;
   maxConcurrentDownloads: number;
 };
 
@@ -62,7 +60,5 @@ export const DEFAULT_SETTINGS: Settings = {
   autoImport: true,
   defaultNoVideo: false,
   registerProtocol: true,
-  osuClientId: "",
-  osuClientSecret: "",
   maxConcurrentDownloads: 3,
 };

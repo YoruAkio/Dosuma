@@ -47,8 +47,6 @@ type Settings struct {
 	AutoImport             bool   `json:"autoImport"`
 	DefaultNoVideo         bool   `json:"defaultNoVideo"`
 	RegisterProtocol       bool   `json:"registerProtocol"`
-	OsuClientId            string `json:"osuClientId"`
-	OsuClientSecret        string `json:"osuClientSecret"`
 	MaxConcurrentDownloads uint32 `json:"maxConcurrentDownloads"`
 }
 

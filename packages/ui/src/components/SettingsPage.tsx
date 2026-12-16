@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { AppearancePicker, ThemePicker } from "./Appearance";
 import { Dropdown } from "./Dropdown";
 import { Icon } from "./Icon";
@@ -42,7 +41,6 @@ export function SettingsPage({
   theme,
   clients = [],
   protocolRegistered = false,
-  protocolIsDefault = true,
   onFont,
   onZoom,
   onAppearance,
@@ -51,8 +49,6 @@ export function SettingsPage({
   onReset,
   onUpdateSettings,
   onToggleProtocol,
-  onOpenDefaultApps,
-  onTestOAuth,
   onRefreshClients,
   onCheckForUpdates,
 }: {
@@ -63,7 +59,6 @@ export function SettingsPage({
   theme: Theme;
   clients?: DetectedClientView[];
   protocolRegistered?: boolean;
-  protocolIsDefault?: boolean;
   onFont: (font: FontChoice) => void;
   onZoom: (zoom: number) => void;
   onAppearance: (appearance: Appearance) => void;
@@ -72,8 +67,6 @@ export function SettingsPage({
   onReset: () => void;
   onUpdateSettings: (patch: Partial<Settings>) => void;
   onToggleProtocol?: (register: boolean) => void;
-  onOpenDefaultApps?: () => void;
-  onTestOAuth?: (clientId: string, clientSecret: string) => Promise<boolean>;
   onRefreshClients?: () => void;
   onCheckForUpdates?: () => void;
 }) {
@@ -82,23 +75,6 @@ export function SettingsPage({
     0,
     Math.min(100, ((settings.zoom - MIN_ZOOM) / (MAX_ZOOM - MIN_ZOOM)) * 100),
   );
-
-  const [testingOAuth, setTestingOAuth] = useState(false);
-  const [oauthResult, setOauthResult] = useState<string | null>(null);
-
-  const handleTestOAuth = async () => {
-    if (!onTestOAuth) return;
-    setTestingOAuth(true);
-    setOauthResult(null);
-    try {
-      const ok = await onTestOAuth(settings.osuClientId, settings.osuClientSecret);
-      setOauthResult(ok ? "Connected successfully to osu! API v2!" : "Authentication failed.");
-    } catch (e: any) {
-      setOauthResult(e?.message || "Connection failed.");
-    } finally {
-      setTestingOAuth(false);
-    }
-  };
 
   return (
     <div className="p-6 max-w-3xl mx-auto flex flex-col gap-6">
@@ -254,7 +230,7 @@ export function SettingsPage({
         </>
       )}
 
-      {/* Tab: osu! Clients & API */}
+      {/* Tab: osu! Clients & Protocol */}
       {activeTab === "osu" && (
         <>
           <div className="flex flex-col gap-1">
@@ -402,111 +378,27 @@ export function SettingsPage({
                     <span className="text-sm font-medium" style={{ color: theme.foreground }}>
                       Handle `osu://` Protocol Links
                     </span>
-                    <Badge
-                      variant={
-                        protocolRegistered && protocolIsDefault
-                          ? "default"
-                          : protocolRegistered
-                            ? "secondary"
-                            : "outline"
-                      }
-                    >
-                      {protocolRegistered
-                        ? protocolIsDefault
-                          ? "Active"
-                          : "Registered"
-                        : "Not Registered"}
+                    <Badge variant={protocolRegistered ? "default" : "outline"}>
+                      {protocolRegistered ? "Active" : "Not Registered"}
                     </Badge>
                   </div>
                   <div
                     className="text-xs opacity-70 mt-0.5"
                     style={{ color: theme.mutedForeground }}
                   >
-                    {protocolRegistered && !protocolIsDefault
-                      ? "Dosuma is registered, but another app (like osu!) is currently set as the default osu:// handler in Windows."
-                      : "Allows browser links and desktop deep links to automatically open and download in Dosuma."}
+                    Allows browser links and desktop deep links to automatically open and download
+                    in Dosuma.
                   </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  {protocolRegistered && !protocolIsDefault && onOpenDefaultApps && (
-                    <Button
-                      size="sm"
-                      variant="default"
-                      onClick={onOpenDefaultApps}
-                      className="h-8 text-xs shrink-0"
-                    >
-                      Default Apps
-                    </Button>
-                  )}
-                  {onToggleProtocol && (
-                    <Button
-                      size="sm"
-                      variant={protocolRegistered ? "outline" : "default"}
-                      onClick={() => onToggleProtocol(!protocolRegistered)}
-                      className="h-8 text-xs shrink-0"
-                    >
-                      {protocolRegistered ? "Unregister" : "Register Scheme"}
-                    </Button>
-                  )}
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Optional Official osu! OAuth2 API */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">osu! API v2 OAuth (Optional)</CardTitle>
-              <CardDescription>
-                Provide OAuth client credentials for official metadata and personal favorites.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-3">
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-medium" style={{ color: theme.foreground }}>
-                  Client ID
-                </label>
-                <Input
-                  value={settings.osuClientId || ""}
-                  placeholder="e.g. 12345"
-                  onChange={(e) => onUpdateSettings({ osuClientId: e.target.value })}
-                  className="h-9 text-xs"
-                />
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-medium" style={{ color: theme.foreground }}>
-                  Client Secret
-                </label>
-                <Input
-                  type="password"
-                  value={settings.osuClientSecret || ""}
-                  placeholder="OAuth client secret from osu! profile"
-                  onChange={(e) => onUpdateSettings({ osuClientSecret: e.target.value })}
-                  className="h-9 text-xs font-mono"
-                />
-              </div>
-
-              <div className="flex items-center justify-between pt-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={testingOAuth || !settings.osuClientId}
-                  onClick={handleTestOAuth}
-                  className="h-8 text-xs"
-                >
-                  {testingOAuth ? "Testing Connection..." : "Test Connection"}
-                </Button>
-
-                {oauthResult && (
-                  <span
-                    className="text-xs font-medium"
-                    style={{
-                      color: oauthResult.includes("success") ? theme.primary : theme.destructive,
-                    }}
+                {onToggleProtocol && (
+                  <Button
+                    size="sm"
+                    variant={protocolRegistered ? "outline" : "default"}
+                    onClick={() => onToggleProtocol(!protocolRegistered)}
+                    className="h-8 text-xs shrink-0"
                   >
-                    {oauthResult}
-                  </span>
+                    {protocolRegistered ? "Unregister" : "Register Scheme"}
+                  </Button>
                 )}
               </div>
             </CardContent>

@@ -60,8 +60,6 @@ Download the `.dmg` manually from the [latest release](https://github.com/YoruAk
 - **High-Speed Mirror Cascade (Zero Auth Required)**:
   - Downloads `.osz` archives without requiring an osu!supporter tag or session cookies.
   - Automatic failover cascade across **osu.direct**, **Nerinyan**, **Sayobot**, **BeatConnect**, and **Mino/Catboy**.
-- **Optional osu! API v2 OAuth (Client ID & Secret)**:
-  - Configure your own osu! OAuth2 credentials in Settings to sync user favorites, view play history, and access authoritative metadata.
 - **Granular Beatmap Discovery & Audio Preview**:
   - Filter by Game Mode (Standard, Taiko, Catch, Mania), Status (Ranked, Loved, Qualified, All), Star Rating (0–10★+), BPM, Length, and map stats (AR, CS, OD, HP).
   - In-app 128kbps audio preview streaming before downloading.
