@@ -72,9 +72,13 @@ type Beatmapset struct {
 
 type SearchResult struct {
 	Beatmaps []Beatmapset `json:"beatmaps"`
-	Total    int          `json:"total"`
-	Page     int          `json:"page"`
-	HasMore  bool         `json:"hasMore"`
+	// Total is the mirror-reported result total when TotalKnown is true.
+	// Otherwise it is the filtered set count for this page.
+	Total      int  `json:"total"`
+	TotalKnown bool `json:"totalKnown"`
+	Page       int  `json:"page"`
+	// HasMore is derived from the unfiltered mirror page size.
+	HasMore bool `json:"hasMore"`
 }
 
 const searchPageSize = 50
@@ -177,6 +181,76 @@ var (
 	osuDirectSearchURL = "https://osu.direct/api/v2/search"
 	catboySearchURL    = "https://catboy.best/api/v2/search"
 )
+
+// v2SearchPayload accepts an object wrapper with an explicit total in addition
+// to the plain array shape used by the current osu.direct and Mino endpoints.
+type v2SearchPayload struct {
+	Beatmapsets []rawV2Set `json:"beatmapsets"`
+	Beatmaps    []rawV2Set `json:"beatmaps"`
+	Results     []rawV2Set `json:"results"`
+	Total       *int       `json:"total"`
+}
+
+// decodeV2Search decodes either the array or object response shape and reports
+// a body-provided total when present.
+func decodeV2Search(body io.Reader) ([]rawV2Set, int, bool, error) {
+	data, err := io.ReadAll(io.LimitReader(body, 8<<20))
+	if err != nil {
+		return nil, 0, false, err
+	}
+
+	var sets []rawV2Set
+	if err := json.Unmarshal(data, &sets); err == nil {
+		return sets, 0, false, nil
+	}
+
+	var payload v2SearchPayload
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return nil, 0, false, err
+	}
+	if payload.Beatmapsets != nil {
+		sets = payload.Beatmapsets
+	} else if payload.Beatmaps != nil {
+		sets = payload.Beatmaps
+	} else if payload.Results != nil {
+		sets = payload.Results
+	}
+	if sets == nil {
+		sets = []rawV2Set{}
+	}
+	if payload.Total != nil && *payload.Total >= 0 {
+		return sets, *payload.Total, true, nil
+	}
+	return sets, 0, false, nil
+}
+
+// mirrorTotalFromHeader reads the result total that mirrors expose alongside
+// array responses. osu.direct and Mino-style servers use totalhits.
+func mirrorTotalFromHeader(header http.Header) (int, bool) {
+	for _, key := range []string{"totalhits", "X-Total-Count", "X-Total", "X-Total-Hits", "X-Total-Results"} {
+		value := strings.TrimSpace(header.Get(key))
+		if value == "" {
+			continue
+		}
+		total, err := strconv.Atoi(value)
+		if err == nil && total >= 0 {
+			return total, true
+		}
+	}
+	return 0, false
+}
+
+// resultTotal prefers the header total, then a body total, and falls back to
+// the filtered page count when the mirror does not report one.
+func resultTotal(filteredCount, headerTotal int, headerKnown bool, bodyTotal int, bodyKnown bool) (int, bool) {
+	if headerKnown {
+		return headerTotal, true
+	}
+	if bodyKnown {
+		return bodyTotal, true
+	}
+	return filteredCount, false
+}
 
 var allowedSorts = map[string]bool{
 	"ranked_date:desc":                true,
@@ -602,9 +676,12 @@ func SearchBeatmaps(filter SearchFilter) (SearchResult, error) {
 		resp, err := searchClient.Do(req)
 		if err == nil {
 			var directSets []rawV2Set
+			var headerTotal, bodyTotal int
+			var headerKnown, bodyKnown bool
 			var decodeErr error
 			if resp.StatusCode == http.StatusOK {
-				decodeErr = json.NewDecoder(resp.Body).Decode(&directSets)
+				headerTotal, headerKnown = mirrorTotalFromHeader(resp.Header)
+				directSets, bodyTotal, bodyKnown, decodeErr = decodeV2Search(resp.Body)
 			} else {
 				decodeErr = fmt.Errorf("HTTP %d", resp.StatusCode)
 			}
@@ -612,11 +689,13 @@ func SearchBeatmaps(filter SearchFilter) (SearchResult, error) {
 
 			if decodeErr == nil {
 				result := processV2Sets(directSets, filter)
+				total, totalKnown := resultTotal(len(result), headerTotal, headerKnown, bodyTotal, bodyKnown)
 				return SearchResult{
-					Beatmaps: result,
-					Total:    len(result),
-					Page:     page,
-					HasMore:  len(directSets) >= searchPageSize,
+					Beatmaps:   result,
+					Total:      total,
+					TotalKnown: totalKnown,
+					Page:       page,
+					HasMore:    len(directSets) >= searchPageSize,
 				}, nil
 			}
 		}
@@ -627,6 +706,7 @@ func SearchBeatmaps(filter SearchFilter) (SearchResult, error) {
 	for k, v := range baseParams {
 		catParams[k] = v
 	}
+	// catboy expects a plain search term, not the osu.direct bracket filter syntax.
 	if strings.TrimSpace(filter.Query) != "" {
 		catParams.Set("q", strings.TrimSpace(filter.Query))
 	}
@@ -655,8 +735,9 @@ func SearchBeatmaps(filter SearchFilter) (SearchResult, error) {
 		return SearchResult{}, fmt.Errorf("mirror error HTTP %d: %s", resp.StatusCode, string(body))
 	}
 
-	var rawSets []rawV2Set
-	if err := json.NewDecoder(resp.Body).Decode(&rawSets); err != nil {
+	headerTotal, headerKnown := mirrorTotalFromHeader(resp.Header)
+	rawSets, bodyTotal, bodyKnown, err := decodeV2Search(resp.Body)
+	if err != nil {
 		return SearchResult{}, fmt.Errorf("failed to decode mirror response: %w", err)
 	}
 
@@ -665,11 +746,13 @@ func SearchBeatmaps(filter SearchFilter) (SearchResult, error) {
 		sortBeatmapsets(result, filter.Sort)
 	}
 
+	total, totalKnown := resultTotal(len(result), headerTotal, headerKnown, bodyTotal, bodyKnown)
 	return SearchResult{
-		Beatmaps: result,
-		Total:    len(result),
-		Page:     page,
-		HasMore:  len(rawSets) >= searchPageSize,
+		Beatmaps:   result,
+		Total:      total,
+		TotalKnown: totalKnown,
+		Page:       page,
+		HasMore:    len(rawSets) >= searchPageSize,
 	}, nil
 }
 

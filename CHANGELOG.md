@@ -4,6 +4,25 @@ All notable changes to Dosuma will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- Migrated the entire desktop UI from the React/Vite/Tailwind web app to MyGo native UI (`ui`/`style`) in pure Go, removing Bun/Node and web build tooling.
+- Replaced `mygo.config.ts` with native `mygo.json`; app lifecycle now uses MyGo single-instance locking, `osu` URL scheme registration, `OnOpenURL` deep links, native custom titlebars, and embedded icon resources.
+- Ported all themes, icons, discovery/filter/search caching, hover difficulty preview, downloads management, settings tabs, font picker, and MP3 audio preview to native UI.
+- Redesigned the native UI with a borderless look: flat cards and controls, hidden card interactions except the hover-revealed download button, and a cleaner settings layout.
+- Updated release workflow to build native installers with `go tool mygo build`.
+- Replaced the app icon with the new Dosuma logo and optimized PNG assets; centered the sidebar logo when the settings rail is collapsed.
+
+### Fixed
+
+- Audio previews now decode Ogg Vorbis streams, which osu! preview endpoints serve behind `.mp3` URLs.
+- Max concurrent downloads setting now applies immediately during active downloads.
+- No-video downloads skip mirrors that cannot honor the preference.
+- Search totals/hasMore handling now reads mirror totals and continues paging through filtered-empty results.
+- Download queue persists across restarts, resumes partial files with Range requests, cleans up cancel handles, and uses idle/per-phase timeouts.
+
 ## [0.4.1] - 2026-12-07
 
 ### Fixed

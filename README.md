@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="resources/icon-512.png" alt="Dosuma logo" width="128" />
+
 # Dosuma
 
 <strong>Discover, preview, download, and auto-import beatmaps for <em>osu! stable</em> and <em>osu! lazer</em>.</strong>
@@ -69,61 +71,57 @@ Download the `.dmg` manually from the [latest release](https://github.com/YoruAk
 
 ---
 
+## Documentation
+
+- [Documentation index](docs/README.md)
+- [Product requirements](docs/PRD.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [Research and native UI notes](docs/RESEARCH.md)
+- [Task list](docs/TASKS.md)
+- [Watch-outs and resolutions](docs/WATCHOUTS.md)
+
+---
+
 ## Development
 
-Built with [MyGo](https://github.com/egoist/mygo), pure Go (`CGO_ENABLED=0`), React 19, and Tailwind CSS v4.
+Built with [MyGo](https://github.com/egoist/mygo) native UI (`ui` and `style` packages), pure Go (`CGO_ENABLED=0`). No Bun, Node, or web runtime is required.
 
 ### Requirements
 
-- [Bun](https://bun.sh) 1.2+
-- [Go](https://go.dev) 1.27+
-- WebKitGTK 2.16+ (Linux only)
+- [Go](https://go.dev) 1.27.3+
+- MyGo CLI is pinned as a Go tool in `go.mod` (`go tool mygo`)
 
 ### Getting Started
 
-1. **Install dependencies and sync Go modules**:
-
-   ```bash
-   bun install
-   go mod tidy
-   ```
-
-2. **Run full desktop app with hot reload**:
-
-   ```bash
-   bun run dev
-   ```
-
-3. **Or run Vite web frontend only (mock IPC fallback on `http://localhost:5173`)**:
-
-   ```bash
-   bun run dev:web
-   ```
-
-4. **Regenerate TypeScript bindings after modifying Go services**:
-
-   ```bash
-   bun run generate
-   ```
-
-### Checks, Tests, and Builds
-
 ```bash
-# format code with oxfmt
-bun run format
+# sync Go modules
+go mod tidy
 
-# lint with oxlint and typecheck all workspaces
-bun run check
+# run the desktop app in development
+go tool mygo dev
 
-# build frontend bundle into apps/client/dist
-bun run build:web
+# vet native UI constraints
+go tool mygo vet .
 
-# build production desktop binary
-bun run build
-
-# run go tests without cgo
+# run tests without cgo
 CGO_ENABLED=0 go test ./...
+
+# race tests (the race detector needs cgo)
+CGO_ENABLED=1 go test -race ./...
+
+# build production installers
+go tool mygo build
 ```
+
+### Layout
+
+- `main.go` / `mygo.json`: app lifecycle, single-instance lock, deep-link routing, updates, and native configuration.
+- `internal/app/`: native UI shell, themes, icons, discovery, downloads, settings, and audio preview.
+- `internal/api/`: beatmap mirror search, filtering, and metadata.
+- `internal/downloader/`: persistent concurrent queue, mirror failover, durable archive validation, and `Range` resume.
+- `internal/osu/`: client detection, `.osz` import, and `osu://` URI parsing.
+- `internal/settings/`: persisted JSON preferences.
+- `internal/paths/`: cross-platform app data directories.
 
 ---
 

@@ -19,7 +19,7 @@ jobs:
       - name: Resolve release tag
         id: resolve
         run: |
-          pkg_ver="v$(jq -r .version package.json)"
+          pkg_ver="v$(jq -r .version mygo.json)"
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             if [ "${{ github.ref_type }}" = "tag" ]; then
               tag="${{ github.ref_name }}"
@@ -30,7 +30,7 @@ jobs:
           else
             tag="${{ github.ref_name }}"
             if [ "$tag" != "$pkg_ver" ]; then
-              echo "Pushed tag $tag does not match package.json version $pkg_ver"
+              echo "Pushed tag $tag does not match mygo.json version $pkg_ver"
               exit 1
             fi
           fi
@@ -62,28 +62,14 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
-      - name: Cache Bun packages
-        uses: actions/cache@v4
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-bun-
-
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
 
-      - name: Install Dependencies
-        run: |
-          bun install --frozen-lockfile
-          go mod tidy
+      - name: Install Go dependencies
+        run: go mod download
 
       - name: Install NSIS for Windows installer
         if: matrix.name == 'Windows' && runner.os == 'Linux'
@@ -93,7 +79,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
-        run: bun run build -- -platform "${{ matrix.platform }}" -upload
+        run: go tool mygo build -platform "${{ matrix.platform }}" -upload
 
   publish:
     needs: [draft-release, build]

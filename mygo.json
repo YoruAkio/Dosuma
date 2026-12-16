@@ -1,0 +1,15 @@
+{
+  "name": "Dosuma",
+  "identifier": "com.dosuma.app",
+  "version": "0.4.0",
+  "out": "build",
+  "urlSchemes": ["osu"],
+  "updates": {
+    "publicKey": "2/sqti0GxDz+owYJMY8z18rhDdFnIRrwZ0cRVM7F+m4=",
+    "github": "yoruakio/Dosuma",
+    "privateKey": "~/.config/mygo/update-keys/mygo-update.key"
+  },
+  "linux": {
+    "webview": false
+  }
+}

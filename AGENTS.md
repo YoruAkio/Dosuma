@@ -1,70 +1,63 @@
 # AGENTS.md
 
-Repository reference for **Dosuma (Download Osu Map)**, a cross-platform desktop beatmap downloader and manager built with MyGo, pure Go (`CGO_ENABLED=0`), React 19, and Tailwind CSS v4.
+Repository reference for **Dosuma (Download Osu Map)**, a cross-platform desktop beatmap downloader and manager built with MyGo native UI and pure Go (`CGO_ENABLED=0`).
 
 ## Stack
 
-- Desktop framework: MyGo (pure Go, no cgo)
+- Desktop framework: MyGo `v1.0.0-beta.13` native UI (`github.com/egoist/mygo/ui`, `style`, `audio`, `plugins/updater`)
 - Backend: Go 1.27+ (`dosuma` module) under `main.go` and `internal/`
-- Frontend: React 19, TypeScript, Vite 8, Tailwind CSS v4, Motion
-- Package manager: Bun workspaces (`apps/*`, `packages/*`)
+- Tooling: Go tool directive (`go tool mygo`); no Node, Bun, or web runtime
+- UI state: MyGo retained/signal-driven views (`ui.Signal`, `ui.Memo`, `ui.Watch`, bindings)
 
 ## Commands
 
 ```bash
-# install js/ts workspace dependencies
-bun install
-
 # sync go module dependencies
 go mod tidy
 
-# run full desktop app in dev mode
-bun run dev
+# run desktop app in development
+go tool mygo dev
 
-# run web frontend only (vite on localhost:5173 with mock IPC fallback)
-bun run dev:web
-
-# regenerate apps/client/src/mygo.ts from go services and events
-bun run generate
-
-# lint and typecheck across all workspaces
-bun run check
-
-# format code with oxfmt
-bun run format
-
-# build web frontend
-bun run build:web
-
-# build production desktop binary
-bun run build
+# vet native UI constraints (untracked reads, static effects, etc.)
+go tool mygo vet .
 
 # run go unit tests without cgo
 CGO_ENABLED=0 go test ./...
 
-# bump version across manifests, config, and changelog
-bun run bump-version patch
+# run race tests (the race detector needs cgo)
+CGO_ENABLED=1 go test -race ./...
+
+# build production desktop binaries/installers
+go tool mygo build
 ```
 
 ## Layout
 
-- `main.go`, `glib_linux.go`, `glib_other.go`: app entry point, service bindings, window creation, and Linux glib prgname setup.
-- `docs/`: Comprehensive project documentation (`PRD.md`, `ARCHITECTURE.md`, `RESEARCH.md`, `TASKS.md`).
-- `internal/api/`: Bound Go services (`services.go`) and typed Go-to-frontend events (`events.go`).
-- `internal/osu/`: Cross-platform client detection (Windows stable/lazer, Linux lazer, macOS lazer), `.osz` auto-import, and `osu://` protocol handling.
-- `internal/downloader/`: Concurrent download queue, mirror cascade failover (Nerinyan, Sayobot, Catboy, BeatConnect), and archive integrity validation.
-- `internal/paths/`: Cross-platform app data directory helpers (`AppDirName = "Dosuma"`).
+- `main.go`: entry point, `//go:embed resources/icon.png`, single-instance lock, `OnOpenURL` deep links, updater plugin, window creation, and app wiring.
+- `mygo.json`: native MyGo config (name, identifier, version, icon, `urlSchemes`, updater keys, `linux.webview: false`).
+- `docs/`: project documentation (`README.md` index, `PRD.md`, `ARCHITECTURE.md`, `RESEARCH.md`, `TASKS.md`, `WATCHOUTS.md`).
+- `internal/app/`: native UI package:
+  - `app.go`: `App` model, signals, settings persistence, download actions, deep links, hooks.
+  - `theme.go`: six light/dark palettes ported to `ui.Theme`.
+  - `icons.go`: `ui.SVG` icon set (interface icons plus osu! mode icons).
+  - `preview.go`: HTTP preview fetch + `audio.OpenStream` player.
+  - `shell.go`: root layout, sidebar rail, custom titlebar/header, page switching.
+  - `discover.go`: search/filter state, caching/debounce, beatmap grid, difficulty preview.
+  - `downloads.go`: downloads tabs, progress rows, cancel/retry/import/clear.
+  - `settings.go`: General, osu! Clients & Protocol, Appearance tabs.
+- `internal/api/`: beatmap mirror search, filtering, metadata, and `ResolveBeatmapID`.
+- `internal/downloader/`: persistent concurrent queue, slot management, mirror cascade, archive validation, `Range` resume.
+- `internal/osu/`: client detection, `.osz` import, and `osu://` URI parsing.
+- `internal/paths/`: cross-platform app data directory helpers (`AppDirName = "Dosuma"`).
 - `internal/settings/`: JSON preferences load/save with clamping and safe defaults.
-- `internal/system/`: Host OS, arch, Go version, and total RAM inspection.
-- `internal/fonts/`: System font discovery with cross-platform fallback.
-- `apps/client/`: Desktop React client (`@mygo/client`), store hooks (`src/store.ts`), and generated MyGo IPC client (`src/mygo.ts`).
-- `packages/ui/`: Reusable UI components, themes, motion presets, and Tailwind v4 tokens (`@mygo/ui`).
-- `scripts/bump-version.ts`: Keeps package versions, `mygo.config.ts`, `APP_VERSION`, and `CHANGELOG.md` aligned.
+- `resources/icon.png`: canonical app icon (embedded at build time and used by MyGo packaging).
+- `resources/icon-512.png`: optimized 512px logo for the README and other non-packaged uses.
 
 ## Conventions
 
 - Keep Go code pure Go (`CGO_ENABLED=0`) so cross-platform builds stay simple and require no C toolchains.
-- Register new frontend-callable Go structs in `main.go` via `mygo.Bind(...)` and run `bun run generate`.
-- Put reusable UI primitives and page shells in `packages/ui`, and keep app state and IPC wiring in `apps/client`.
-- Maintain strict sanitization for all external input (`osu://` URIs, downloaded filenames) to prevent directory traversal or shell injections.
-- Run `bun run check`, `bun run build:web`, and `CGO_ENABLED=0 go test ./...` after changes.
+- Views run once: capture state in signals/memos; write signals only in handlers and `Watch` apply, never in view bodies or `Effect`. Use bindings (`func() T`, signals, memos) instead of untracked reads or `Peek` in views.
+- Prefer `ui.DynamicOn` keyed by nav/tab enums over broad `ui.Dynamic`; keep `Element.Hidden` for panels whose state should persist.
+- Theme colors use `s.Palette` tokens resolved by `ui.Theme`; custom sidebar colors come from `app.palette()` through `s.Dynamic`.
+- Maintain strict sanitization for external input (`osu://` URIs, downloaded filenames).
+- Run `go tool mygo vet .`, `CGO_ENABLED=0 go test ./...`, `CGO_ENABLED=1 go test -race ./...`, and `go tool mygo build` after changes.
