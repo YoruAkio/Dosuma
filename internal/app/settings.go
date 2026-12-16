@@ -248,35 +248,58 @@ func (a *App) settingsOsuTab() {
 					ui.Text("Handle `osu://` Protocol Links").Style(s.FontSize(14), s.FontWeight(s.Medium))
 					settingsProtocolBadge(a)
 				})
-				ui.Text("Allows browser links and desktop deep links to automatically open and download in Dosuma.").
-					Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.Text(func() string {
+					if a.protocolRegistered.Get() && !a.protocolIsDefault.Get() {
+						return "Dosuma is registered, but another app (like osu!) is currently set as the default osu:// handler in Windows."
+					}
+					return "Allows browser links and desktop deep links to automatically open and download in Dosuma."
+				}).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 			})
-			registered := func() bool { return a.protocolRegistered.Get() }
-			ui.Button(func() string {
-				if registered() {
-					return "Unregister"
-				}
-				return "Register Scheme"
-			}).OnClick(func() {
-				a.setSchemeRegistered(!a.protocolRegistered.Peek())
-			}).Style(
-				s.Height(34),
-				s.Padding(0, 14),
-				s.Radius(10),
-				s.FontSize(12),
-				s.FontWeight(s.Medium),
-				s.BorderWidth(0),
-				s.When(registered,
-					s.Background(s.Palette.SurfaceHover),
-					s.TextColor(s.Palette.Text),
-					s.Hover(s.Background(s.Palette.SurfacePressed)),
-				),
-				s.When(func() bool { return !registered() },
-					s.Background(s.Palette.Accent),
-					s.TextColor(s.Palette.AccentText),
-					s.Hover(s.Background(s.Palette.AccentHover)),
-				),
-			)
+			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+				ui.Show(func() bool {
+					return a.protocolRegistered.Get() && !a.protocolIsDefault.Get()
+				}, func() {
+					ui.Button("Default Apps").OnClick(func() {
+						a.openDefaultApps()
+					}).Style(
+						s.Height(34),
+						s.Padding(0, 14),
+						s.Radius(10),
+						s.FontSize(12),
+						s.FontWeight(s.Medium),
+						s.BorderWidth(0),
+						s.Background(s.Palette.Accent),
+						s.TextColor(s.Palette.AccentText),
+						s.Hover(s.Background(s.Palette.AccentHover)),
+					)
+				})
+				registered := func() bool { return a.protocolRegistered.Get() }
+				ui.Button(func() string {
+					if registered() {
+						return "Unregister"
+					}
+					return "Register Scheme"
+				}).OnClick(func() {
+					a.setSchemeRegistered(!a.protocolRegistered.Peek())
+				}).Style(
+					s.Height(34),
+					s.Padding(0, 14),
+					s.Radius(10),
+					s.FontSize(12),
+					s.FontWeight(s.Medium),
+					s.BorderWidth(0),
+					s.When(registered,
+						s.Background(s.Palette.SurfaceHover),
+						s.TextColor(s.Palette.Text),
+						s.Hover(s.Background(s.Palette.SurfacePressed)),
+					),
+					s.When(func() bool { return !registered() },
+						s.Background(s.Palette.Accent),
+						s.TextColor(s.Palette.AccentText),
+						s.Hover(s.Background(s.Palette.AccentHover)),
+					),
+				)
+			})
 		})
 	})
 }
@@ -359,12 +382,19 @@ func (a *App) settingsClientRow(c osu.DetectedClient) {
 	})
 }
 
-// settingsProtocolBadge shows whether the osu:// scheme is registered.
+// settingsProtocolBadge shows whether the osu:// scheme is registered and
+// whether Dosuma is the default handler.
 func settingsProtocolBadge(a *App) {
 	registered := func() bool { return a.protocolRegistered.Get() }
+	isDefault := func() bool { return a.protocolIsDefault.Get() }
+	active := func() bool { return registered() && isDefault() }
+	onlyRegistered := func() bool { return registered() && !isDefault() }
 	ui.Text(func() string {
-		if registered() {
+		if active() {
 			return "Active"
+		}
+		if registered() {
+			return "Registered"
 		}
 		return "Not Registered"
 	}).Style(
@@ -373,9 +403,13 @@ func settingsProtocolBadge(a *App) {
 		s.FontSize(10),
 		s.FontWeight(s.Semibold),
 		s.NoWrap(true),
-		s.When(registered,
+		s.When(active,
 			s.Background(s.Palette.Accent),
 			s.TextColor(s.Palette.AccentText),
+		),
+		s.When(onlyRegistered,
+			s.Background(s.Palette.SurfacePressed),
+			s.TextColor(s.Palette.Text),
 		),
 		s.When(func() bool { return !registered() },
 			s.Background(s.Palette.SurfaceHover),

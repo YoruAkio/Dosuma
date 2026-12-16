@@ -90,20 +90,30 @@ func assertSettingsClean(t *testing.T, tt *ui.Tester) {
 
 func TestSettingsView(t *testing.T) {
 	a := settingsTestApp(t)
-	updates, registers, unregisters, scans := 0, 0, 0, 0
+	updates, registers, unregisters, scans, defaultApps := 0, 0, 0, 0, 0
+	schemeRegistered, schemeDefault := false, false
 	a.checkUpdatesFn = func() error {
 		updates++
 		return nil
 	}
 	a.registerSchemeFn = func() error {
 		registers++
+		schemeRegistered = true
+		schemeDefault = true
 		return nil
 	}
 	a.unregisterSchemeFn = func() error {
 		unregisters++
+		schemeRegistered = false
+		schemeDefault = false
 		return nil
 	}
-	a.schemeRegisteredFn = func() bool { return false }
+	a.schemeRegisteredFn = func() bool { return schemeRegistered }
+	a.schemeDefaultFn = func() bool { return schemeDefault }
+	a.openDefaultAppsFn = func() error {
+		defaultApps++
+		return nil
+	}
 	a.scanClientsFn = func() []osu.DetectedClient {
 		scans++
 		if scans == 1 {
@@ -243,19 +253,37 @@ func TestSettingsView(t *testing.T) {
 	}
 
 	settingsMustClick(t, tt, "Register Scheme")
-	if registers != 1 || !a.protocolRegistered.Peek() {
-		t.Fatalf("register: calls %d, registered %v", registers, a.protocolRegistered.Peek())
+	if registers != 1 || !a.protocolRegistered.Peek() || !a.protocolIsDefault.Peek() {
+		t.Fatalf("register: calls %d, registered %v, default %v",
+			registers, a.protocolRegistered.Peek(), a.protocolIsDefault.Peek())
 	}
 	tt.Frame()
-	if !tt.HasText("Active") || !tt.HasText("Unregister") {
+	if !tt.HasExactText("Active") || !tt.HasText("Unregister") {
 		t.Fatalf("protocol did not show as active: %q", tt.Texts())
 	}
 	if !settingsSavedFile(t).RegisterProtocol {
 		t.Fatal("saved registerProtocol did not turn on")
 	}
+
+	// A different app becomes the default handler in Windows.
+	schemeDefault = false
+	a.protocolIsDefault.Set(false)
+	tt.Frame()
+	if !tt.HasExactText("Registered") || !tt.HasText("Default Apps") {
+		t.Fatalf("registered non-default protocol state missing: %q", tt.Texts())
+	}
+	if !tt.HasText("Dosuma is registered, but another app (like osu!) is currently set as the default osu:// handler in Windows.") {
+		t.Fatalf("default-handler hint missing: %q", tt.Texts())
+	}
+	settingsMustClick(t, tt, "Default Apps")
+	if defaultApps != 1 {
+		t.Fatalf("default apps opens = %d, want 1", defaultApps)
+	}
+
 	settingsMustClick(t, tt, "Unregister")
-	if unregisters != 1 || a.protocolRegistered.Peek() {
-		t.Fatalf("unregister: calls %d, registered %v", unregisters, a.protocolRegistered.Peek())
+	if unregisters != 1 || a.protocolRegistered.Peek() || a.protocolIsDefault.Peek() {
+		t.Fatalf("unregister: calls %d, registered %v, default %v",
+			unregisters, a.protocolRegistered.Peek(), a.protocolIsDefault.Peek())
 	}
 	if settingsSavedFile(t).RegisterProtocol {
 		t.Fatal("saved registerProtocol did not turn off")

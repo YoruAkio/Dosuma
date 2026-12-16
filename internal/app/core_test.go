@@ -262,6 +262,8 @@ func TestCoreNewDefaultsAndHooks(t *testing.T) {
 		"registerSchemeFn":   a.registerSchemeFn,
 		"unregisterSchemeFn": a.unregisterSchemeFn,
 		"schemeRegisteredFn": a.schemeRegisteredFn,
+		"schemeDefaultFn":    a.schemeDefaultFn,
+		"openDefaultAppsFn":  a.openDefaultAppsFn,
 		"checkUpdatesFn":     a.checkUpdatesFn,
 		"enqueueFn":          a.enqueueFn,
 		"cancelFn":           a.cancelFn,
@@ -385,6 +387,7 @@ func TestCoreSchemeRegistrationAndUpdates(t *testing.T) {
 		unregisterCalls++
 		return nil
 	}
+	a.schemeDefaultFn = func() bool { return true }
 	a.checkUpdatesFn = func() error {
 		updateCalls++
 		return nil
@@ -393,18 +396,18 @@ func TestCoreSchemeRegistrationAndUpdates(t *testing.T) {
 	a.protocolRegistered.Set(false)
 	a.registerProtocol.Set(false)
 	a.setSchemeRegistered(true)
-	if registerCalls != 1 || !a.protocolRegistered.Peek() || !a.registerProtocol.Peek() {
-		t.Fatalf("register: calls %d registered %v pref %v",
-			registerCalls, a.protocolRegistered.Peek(), a.registerProtocol.Peek())
+	if registerCalls != 1 || !a.protocolRegistered.Peek() || !a.protocolIsDefault.Peek() || !a.registerProtocol.Peek() {
+		t.Fatalf("register: calls %d registered %v default %v pref %v",
+			registerCalls, a.protocolRegistered.Peek(), a.protocolIsDefault.Peek(), a.registerProtocol.Peek())
 	}
 	if !coreSavedSettings(t).RegisterProtocol {
 		t.Error("register protocol preference was not saved")
 	}
 
 	a.setSchemeRegistered(false)
-	if unregisterCalls != 1 || a.protocolRegistered.Peek() || a.registerProtocol.Peek() {
-		t.Fatalf("unregister: calls %d registered %v pref %v",
-			unregisterCalls, a.protocolRegistered.Peek(), a.registerProtocol.Peek())
+	if unregisterCalls != 1 || a.protocolRegistered.Peek() || a.protocolIsDefault.Peek() || a.registerProtocol.Peek() {
+		t.Fatalf("unregister: calls %d registered %v default %v pref %v",
+			unregisterCalls, a.protocolRegistered.Peek(), a.protocolIsDefault.Peek(), a.registerProtocol.Peek())
 	}
 	if coreSavedSettings(t).RegisterProtocol {
 		t.Error("unregister protocol preference was not saved")
@@ -412,7 +415,7 @@ func TestCoreSchemeRegistrationAndUpdates(t *testing.T) {
 
 	a.registerSchemeFn = func() error { return errors.New("denied") }
 	a.setSchemeRegistered(true)
-	if a.protocolRegistered.Peek() || a.registerProtocol.Peek() {
+	if a.protocolRegistered.Peek() || a.protocolIsDefault.Peek() || a.registerProtocol.Peek() {
 		t.Error("failed registration changed protocol state")
 	}
 

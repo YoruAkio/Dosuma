@@ -47,7 +47,7 @@ go tool mygo build
   - `settings.go`: General, osu! Clients & Protocol, Appearance tabs.
 - `internal/api/`: beatmap mirror search, filtering, metadata, and `ResolveBeatmapID`.
 - `internal/downloader/`: persistent concurrent queue, slot management, mirror cascade, archive validation, `Range` resume.
-- `internal/osu/`: client detection, `.osz` import, and `osu://` URI parsing.
+- `internal/osu/`: client detection, `.osz` import, `osu://` URI parsing, and OS protocol registration.
 - `internal/paths/`: cross-platform app data directory helpers (`AppDirName = "Dosuma"`).
 - `internal/settings/`: JSON preferences load/save with clamping and safe defaults.
 - `resources/icon.png`: canonical app icon (embedded at build time and used by MyGo packaging).

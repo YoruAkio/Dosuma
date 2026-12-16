@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Kept the dedicated Windows `osu://` protocol registration and Default Apps shortcut in the native settings view.
 - Audio previews now decode Ogg Vorbis streams, which osu! preview endpoints serve behind `.mp3` URLs.
 - Max concurrent downloads setting now applies immediately during active downloads.
 - No-video downloads skip mirrors that cannot honor the preference.

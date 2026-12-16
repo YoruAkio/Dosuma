@@ -60,6 +60,7 @@ type App struct {
 	// runtime data and state
 	clients            *ui.Signal[[]osu.DetectedClient]
 	protocolRegistered *ui.Signal[bool]
+	protocolIsDefault  *ui.Signal[bool]
 	downloads          *ui.Signal[[]downloader.DownloadItem]
 	playingSetID       *ui.Signal[int]
 	maximized          *ui.Signal[bool]
@@ -74,6 +75,8 @@ type App struct {
 	registerSchemeFn   func() error
 	unregisterSchemeFn func() error
 	schemeRegisteredFn func() bool
+	schemeDefaultFn    func() bool
+	openDefaultAppsFn  func() error
 	checkUpdatesFn     func() error
 	enqueueFn          func(item downloader.DownloadItem) error
 	cancelFn           func(setID int) bool
@@ -120,6 +123,7 @@ func New(opts Options) *App {
 
 		clients:            ui.NewSignalFunc([]osu.DetectedClient(nil), func(x, y []osu.DetectedClient) bool { return slices.Equal(x, y) }),
 		protocolRegistered: ui.NewSignal(false),
+		protocolIsDefault:  ui.NewSignal(false),
 		downloads:          ui.NewSignalFunc([]downloader.DownloadItem(nil), func(x, y []downloader.DownloadItem) bool { return slices.Equal(x, y) }),
 		playingSetID:       ui.NewSignal(0),
 		maximized:          ui.NewSignal(false),
@@ -131,17 +135,25 @@ func New(opts Options) *App {
 		scanClientsFn: osu.DetectClients,
 		importFn:      osu.ImportBeatmap,
 		registerSchemeFn: func() error {
-			return mygo.App.RegisterURLScheme("osu")
+			return osu.RegisterProtocol()
 		},
 		unregisterSchemeFn: func() error {
-			return mygo.App.UnregisterURLScheme("osu")
+			return osu.UnregisterProtocol()
 		},
 		schemeRegisteredFn: func() bool {
-			// querying the backend before launch blocks in headless runs.
 			if !mygo.App.IsReady() {
 				return false
 			}
-			return mygo.App.IsURLSchemeRegistered("osu")
+			return osu.IsProtocolRegistered()
+		},
+		schemeDefaultFn: func() bool {
+			if !mygo.App.IsReady() {
+				return false
+			}
+			return osu.IsDefaultProtocolHandler()
+		},
+		openDefaultAppsFn: func() error {
+			return osu.OpenDefaultAppsSettings()
 		},
 		checkUpdatesFn: func() error {
 			updater.CheckForUpdates()
@@ -169,6 +181,9 @@ func New(opts Options) *App {
 	a.clients.Set(a.scanClients())
 	if a.schemeRegisteredFn != nil {
 		a.protocolRegistered.Set(a.schemeRegisteredFn())
+	}
+	if a.schemeDefaultFn != nil {
+		a.protocolIsDefault.Set(a.schemeDefaultFn())
 	}
 
 	if a.manager != nil {
@@ -224,6 +239,9 @@ func (a *App) SetWindow(win *mygo.Window) {
 		if a.win != nil {
 			a.maximized.Set(a.win.IsMaximized())
 		}
+	})
+	win.OnFocus(func() {
+		a.refreshProtocolStatusAsync()
 	})
 }
 
@@ -562,6 +580,26 @@ func (a *App) reportImport(ok bool, err error) {
 	a.toastError("Import failed. Make sure osu! is installed or configured.")
 }
 
+func (a *App) refreshProtocolStatusAsync() {
+	registeredFn, defaultFn := a.schemeRegisteredFn, a.schemeDefaultFn
+	if registeredFn == nil && defaultFn == nil {
+		return
+	}
+	go func() {
+		var registered, isDefault bool
+		if registeredFn != nil {
+			registered = registeredFn()
+		}
+		if defaultFn != nil {
+			isDefault = defaultFn()
+		}
+		a.post(func() {
+			a.protocolRegistered.Set(registered)
+			a.protocolIsDefault.Set(isDefault)
+		})
+	}()
+}
+
 // setSchemeRegistered registers or unregisters the osu:// handler and
 // persists the preference when the OS call succeeds.
 func (a *App) setSchemeRegistered(register bool) {
@@ -570,21 +608,41 @@ func (a *App) setSchemeRegistered(register bool) {
 		if a.registerSchemeFn != nil {
 			err = a.registerSchemeFn()
 		} else {
-			err = mygo.App.RegisterURLScheme("osu")
+			err = osu.RegisterProtocol()
 		}
 	} else {
 		if a.unregisterSchemeFn != nil {
 			err = a.unregisterSchemeFn()
 		} else {
-			err = mygo.App.UnregisterURLScheme("osu")
+			err = osu.UnregisterProtocol()
 		}
 	}
 	if err != nil {
 		return
 	}
 	a.protocolRegistered.Set(register)
+	if register {
+		if a.schemeDefaultFn != nil {
+			a.protocolIsDefault.Set(a.schemeDefaultFn())
+		} else {
+			a.protocolIsDefault.Set(true)
+		}
+	} else {
+		a.protocolIsDefault.Set(false)
+	}
 	a.registerProtocol.Set(register)
 	a.commitSettings()
+}
+
+// openDefaultApps opens the OS default-apps settings for osu:// links.
+func (a *App) openDefaultApps() {
+	fn := a.openDefaultAppsFn
+	if fn == nil {
+		fn = osu.OpenDefaultAppsSettings
+	}
+	if err := fn(); err != nil {
+		a.toastError("Could not open Default Apps: " + err.Error())
+	}
 }
 
 // checkUpdates asks the updater to check for a new release.
