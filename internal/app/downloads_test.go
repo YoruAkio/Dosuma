@@ -22,7 +22,7 @@ func newDownloadsTestApp(t *testing.T, manager *downloader.Manager) *App {
 	return New(Options{
 		Manager: manager,
 		Config:  settings.Defaults(),
-		Version: "0.4.0",
+		Version: "0.5.0",
 	})
 }
 

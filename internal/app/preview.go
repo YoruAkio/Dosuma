@@ -230,7 +230,7 @@ func downloadPreviewFile(rawURL string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("User-Agent", "Dosuma/0.4.0")
+	req.Header.Set("User-Agent", "Dosuma/0.5.0")
 
 	resp, err := previewHTTPClient.Do(req)
 	if err != nil {

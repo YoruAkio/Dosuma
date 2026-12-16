@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-16
+
 ### Changed
 
 - Migrated the entire desktop UI from the React/Vite/Tailwind web app to MyGo native UI (`ui`/`style`) in pure Go, removing Bun/Node and web build tooling.

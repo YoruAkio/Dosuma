@@ -16,7 +16,7 @@ func newShellApp(t *testing.T) *App {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	a := New(Options{Config: settings.Defaults(), Version: "0.4.0"})
+	a := New(Options{Config: settings.Defaults(), Version: "0.5.0"})
 	a.scanClientsFn = func() []osu.DetectedClient { return nil }
 	a.rescanClients()
 	a.schemeRegisteredFn = func() bool { return false }
@@ -65,7 +65,7 @@ func TestShellNavigation(t *testing.T) {
 	if !a.settingsOpen.Peek() {
 		t.Fatal("settings did not open")
 	}
-	for _, want := range []string{"Dosuma", "v0.4.0", "Settings", "Back", "General", "osu! Clients & API", "Appearance"} {
+	for _, want := range []string{"Dosuma", "v0.5.0", "Settings", "Back", "General", "osu! Clients & API", "Appearance"} {
 		if !tt.HasText(want) {
 			t.Errorf("missing %q after opening settings: %q", want, tt.Texts())
 		}
