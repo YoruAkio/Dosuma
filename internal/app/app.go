@@ -94,7 +94,7 @@ func New(opts Options) *App {
 	cfg := opts.Config.Sanitized()
 	version := opts.Version
 	if version == "" {
-		version = "0.5.0"
+		version = "0.5.1"
 	}
 
 	var a *App

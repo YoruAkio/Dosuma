@@ -4,6 +4,22 @@ All notable changes to Dosuma will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.1] - 2026-12-17
+
+### Added
+
+- Added a **Clear Downloads Folder** action in General settings to delete `.osz` and inactive `.tmp` files from disk while preserving queue history and active transfers.
+
+### Changed
+
+- Redesigned Downloads into a responsive card grid with title-cased dot status badges and icon-only action buttons (Cancel, Import to osu!, Retry).
+- Kept Discover mounted across tab switches and upgraded its search cache to an app-scoped 50-entry LRU cache with a 10-minute TTL.
+
+### Fixed
+
+- Added `b.ppy.sh/thumb/<id>l.jpg` cover fallback and deep-link fallback so URL downloads and legacy/graveyard beatmaps render thumbnails.
+- Hardened download queue persistence across restarts with synced writes, `.tmp` fallback recovery, `Flush()` on close, and deterministic newest-first ordering.
+
 ## [0.5.0] - 2026-12-16
 
 ### Changed

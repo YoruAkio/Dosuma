@@ -80,7 +80,7 @@ func main() {
 			Manager: manager,
 			Config:  cfg,
 			Logo:    logo,
-			Version: "0.5.0",
+			Version: "0.5.1",
 		})
 
 		winOpts := mygo.WindowOptions{

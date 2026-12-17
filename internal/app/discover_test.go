@@ -19,7 +19,7 @@ func newDiscoverTestApp(t *testing.T) *App {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	return New(Options{Config: settings.Defaults(), Version: "0.5.0"})
+	return New(Options{Config: settings.Defaults(), Version: "0.5.1"})
 }
 
 func mountDiscover(t *testing.T, a *App) *ui.Tester {

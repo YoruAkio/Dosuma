@@ -29,7 +29,7 @@ func coreTestApp(t *testing.T, manager *downloader.Manager) *App {
 	return New(Options{
 		Manager: manager,
 		Config:  settings.Defaults(),
-		Version: "0.5.0",
+		Version: "0.5.1",
 	})
 }
 
@@ -243,7 +243,7 @@ func TestCoreAppPaletteAndSettings(t *testing.T) {
 
 func TestCoreNewDefaultsAndHooks(t *testing.T) {
 	a := New(Options{Config: settings.Defaults()})
-	if a.version != "0.5.0" {
+	if a.version != "0.5.1" {
 		t.Errorf("default version = %q", a.version)
 	}
 	wantTitleBar := runtime.GOOS == "windows" || runtime.GOOS == "darwin"

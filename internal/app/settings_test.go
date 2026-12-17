@@ -20,7 +20,7 @@ func settingsTestApp(t *testing.T) *App {
 	t.Setenv("HOME", dir)
 	t.Setenv("APPDATA", dir)
 
-	a := New(Options{Config: settings.Defaults(), Version: "0.5.0"})
+	a := New(Options{Config: settings.Defaults(), Version: "0.5.1"})
 	a.clients.Set([]osu.DetectedClient{
 		{
 			ID:         "stable-1",
@@ -151,7 +151,7 @@ func TestSettingsView(t *testing.T) {
 		`Default to "No Video"`,
 		"Updates",
 		"Version",
-		"v0.5.0",
+		"v0.5.1",
 		"Check for Updates",
 		"Delete downloaded .osz files from the Dosuma downloads folder.",
 		"Clear Downloads Folder",
