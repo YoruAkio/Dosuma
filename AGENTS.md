@@ -35,7 +35,6 @@ go tool mygo build
 
 - `main.go`: entry point, `//go:embed resources/icon.png`, single-instance lock, `OnOpenURL` deep links, updater plugin, window creation, and app wiring.
 - `mygo.json`: native MyGo config (name, identifier, version, icon, `urlSchemes`, updater keys, `linux.webview: false`).
-- `docs/`: project documentation (`README.md` index, `PRD.md`, `ARCHITECTURE.md`, `RESEARCH.md`, `TASKS.md`, `WATCHOUTS.md`).
 - `internal/app/`: native UI package:
   - `app.go`: `App` model, signals, settings persistence, download actions, deep links, hooks.
   - `theme.go`: six light/dark palettes ported to `ui.Theme`.

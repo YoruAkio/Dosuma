@@ -21,12 +21,43 @@
   <p>
     <a href="#installation">Installation</a> •
     <a href="#key-features">Key Features</a> •
-    <a href="#documentation">Documentation</a> •
+    <a href="#screenshots">Screenshots</a> •
     <a href="#development">Development</a> •
     <a href="#acknowledgments--credits">Credits</a>
   </p>
 
 </div>
+
+---
+
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center"><strong>Discover</strong></td>
+    <td align="center"><strong>Downloads</strong></td>
+  </tr>
+  <tr>
+    <td><img src="assets/discover.jpg" alt="Dosuma Discover page" width="100%" /></td>
+    <td><img src="assets/downloads.jpg" alt="Dosuma Downloads page" width="100%" /></td>
+  </tr>
+  <tr>
+    <td align="center"><strong>Settings (General)</strong></td>
+    <td align="center"><strong>Settings (osu! Clients &amp; Protocol)</strong></td>
+  </tr>
+  <tr>
+    <td><img src="assets/settings-general.png" alt="Dosuma Settings General tab" width="100%" /></td>
+    <td><img src="assets/settings-osu.png" alt="Dosuma Settings osu! Clients &amp; Protocol tab" width="100%" /></td>
+  </tr>
+  <tr>
+    <td align="center"><strong>Settings (Appearance, dark)</strong></td>
+    <td align="center"><strong>Settings (Appearance, light)</strong></td>
+  </tr>
+  <tr>
+    <td><img src="assets/settings-appearance-dark.png" alt="Dosuma Settings Appearance dark theme" width="100%" /></td>
+    <td><img src="assets/settings-appearance-light.png" alt="Dosuma Settings Appearance light theme" width="100%" /></td>
+  </tr>
+</table>
 
 ---
 
@@ -68,17 +99,6 @@ Download the `.dmg` manually from the [latest release](https://github.com/YoruAk
   - **Video Toggle**: Choose between full `.osz` or "Mini / No Video" to save bandwidth and disk space.
 - **Pure Go Core**:
   - Backend compiles with `CGO_ENABLED=0`, eliminating C toolchain requirements and ensuring minimal memory usage (< 60MB RAM).
-
----
-
-## Documentation
-
-- [Documentation index](docs/README.md)
-- [Product requirements](docs/PRD.md)
-- [Architecture](docs/ARCHITECTURE.md)
-- [Research and native UI notes](docs/RESEARCH.md)
-- [Task list](docs/TASKS.md)
-- [Watch-outs and resolutions](docs/WATCHOUTS.md)
 
 ---
 
