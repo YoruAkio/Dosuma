@@ -78,13 +78,15 @@ type App struct {
 	schemeDefaultFn    func() bool
 	openDefaultAppsFn  func() error
 	checkUpdatesFn     func() error
-	enqueueFn          func(item downloader.DownloadItem) error
-	cancelFn           func(setID int) bool
-	clearCompletedFn   func()
-	importDownloadFn   func(int) (bool, error)
+	enqueueFn              func(item downloader.DownloadItem) error
+	cancelFn               func(setID int) bool
+	clearCompletedFn       func()
+	clearDownloadsFolderFn func() (downloader.ClearDownloadsFolderResult, error)
+	importDownloadFn       func(int) (bool, error)
 
-	manager *downloader.Manager
-	preview *previewPlayer
+	manager       *downloader.Manager
+	preview       *previewPlayer
+	discoverCache *discoverCache
 }
 
 // New builds the app model with defaults and wires the download manager.
@@ -103,6 +105,7 @@ func New(opts Options) *App {
 		customTitleBar: runtime.GOOS == "windows" || runtime.GOOS == "darwin",
 		manager:        opts.Manager,
 		preview:        &previewPlayer{},
+		discoverCache:  newDiscoverCache(discoverMaxCacheEntries, discoverCacheTTL),
 
 		page:         ui.NewSignal("discover"),
 		settingsOpen: ui.NewSignal(false),
@@ -175,6 +178,12 @@ func New(opts Options) *App {
 			if a.manager != nil {
 				a.manager.ClearCompleted()
 			}
+		},
+		clearDownloadsFolderFn: func() (downloader.ClearDownloadsFolderResult, error) {
+			if a.manager == nil {
+				return downloader.ClearDownloadsFolderResult{}, errors.New("download manager is not initialized")
+			}
+			return a.manager.ClearDownloadsFolder()
 		},
 	}
 
@@ -543,6 +552,34 @@ func (a *App) clearCompleted() {
 	a.refreshDownloads()
 }
 
+// clearDownloadsFolder removes downloaded .osz files and inactive .tmp files from disk.
+func (a *App) clearDownloadsFolder() {
+	fn := a.clearDownloadsFolderFn
+	if fn == nil {
+		fn = func() (downloader.ClearDownloadsFolderResult, error) {
+			if a.manager == nil {
+				return downloader.ClearDownloadsFolderResult{}, errors.New("download manager is not initialized")
+			}
+			return a.manager.ClearDownloadsFolder()
+		}
+	}
+	res, err := fn()
+	a.refreshDownloads()
+	if err != nil {
+		a.toastError("Failed to clear downloads folder: " + err.Error())
+		return
+	}
+	if res.RemovedFiles == 0 {
+		a.toast("Downloads folder is already empty")
+		return
+	}
+	unit := "files"
+	if res.RemovedFiles == 1 {
+		unit = "file"
+	}
+	a.toast(fmt.Sprintf("Cleared %d %s (%s MB) from downloads folder", res.RemovedFiles, unit, formatDownloadMB(res.FreedBytes)))
+}
+
 // importDownload imports a completed download into the active osu! client.
 func (a *App) importDownload(setID int) {
 	if a.importDownloadFn != nil {
@@ -707,6 +744,8 @@ func (a *App) runDeepLink(raw string, noVideo bool) {
 			PreviewURL: fmt.Sprintf("https://b.ppy.sh/preview/%d.mp3", targetSetID),
 			HasVideo:   false,
 		}
+	} else if strings.TrimSpace(set.CoverURL) == "" && set.ID > 0 {
+		set.CoverURL = fmt.Sprintf("https://assets.ppy.sh/beatmaps/%d/covers/list.jpg", set.ID)
 	}
 
 	a.post(func() {
@@ -737,6 +776,9 @@ func (a *App) Close() {
 // close cleans up resources when the window closes.
 func (a *App) close() {
 	a.stopPreview()
+	if a.manager != nil {
+		a.manager.Flush()
+	}
 }
 
 func (a *App) minimizeWindow() {

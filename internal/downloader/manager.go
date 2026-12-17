@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -46,6 +47,12 @@ func SanitizeFilename(name string) string {
 type queueState struct {
 	Version int            `json:"version"`
 	Items   []DownloadItem `json:"items"`
+}
+
+// ClearDownloadsFolderResult reports the files removed by ClearDownloadsFolder.
+type ClearDownloadsFolderResult struct {
+	RemovedFiles int
+	FreedBytes   int64
 }
 
 // workerHandle ties a cancel func to one download attempt so stale workers
@@ -133,12 +140,11 @@ func (m *Manager) loadState() {
 	if m.statePath == "" {
 		return
 	}
-	data, err := os.ReadFile(m.statePath)
-	if err != nil {
-		return
+	state, ok := readStateFile(m.statePath)
+	if !ok {
+		state, ok = readStateFile(m.statePath + ".tmp")
 	}
-	var state queueState
-	if err := json.Unmarshal(data, &state); err != nil {
+	if !ok {
 		return
 	}
 	for _, item := range state.Items {
@@ -156,6 +162,18 @@ func (m *Manager) loadState() {
 		copied := item
 		m.items[item.SetID] = &copied
 	}
+}
+
+func readStateFile(path string) (queueState, bool) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return queueState{}, false
+	}
+	var state queueState
+	if err := json.Unmarshal(data, &state); err != nil {
+		return queueState{}, false
+	}
+	return state, true
 }
 
 func progressFromBytes(bytesRead, totalBytes int64) float64 {
@@ -189,7 +207,7 @@ func (m *Manager) Enqueue(item DownloadItem) error {
 	item.SpeedBytes = 0
 	item.SavedPath = ""
 	item.Error = ""
-	item.CreatedAt = time.Now().Unix()
+	item.CreatedAt = time.Now().UnixMilli()
 	copied := item
 	m.items[item.SetID] = &copied
 
@@ -281,6 +299,12 @@ func (m *Manager) List() []DownloadItem {
 	for _, item := range m.items {
 		result = append(result, *item)
 	}
+	sort.Slice(result, func(i, j int) bool {
+		if result[i].CreatedAt != result[j].CreatedAt {
+			return result[i].CreatedAt > result[j].CreatedAt
+		}
+		return result[i].SetID > result[j].SetID
+	})
 	return result
 }
 
@@ -293,6 +317,100 @@ func (m *Manager) Get(setID int) (DownloadItem, bool) {
 		return DownloadItem{}, false
 	}
 	return *item, true
+}
+
+// Flush ensures any in-flight persist completes and writes the current queue
+// state to disk without cancelling active downloads.
+func (m *Manager) Flush() {
+	m.persist()
+}
+
+// ClearDownloadsFolder removes downloaded .osz archives and inactive .tmp files
+// from the downloads directory while preserving queue state and active transfers.
+func (m *Manager) ClearDownloadsFolder() (ClearDownloadsFolderResult, error) {
+	dlDir, err := m.downloadDirectory()
+	if err != nil {
+		return ClearDownloadsFolderResult{}, err
+	}
+
+	entries, err := os.ReadDir(dlDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return ClearDownloadsFolderResult{}, nil
+		}
+		return ClearDownloadsFolderResult{}, err
+	}
+
+	m.mu.RLock()
+	activeTmp := make(map[string]struct{})
+	for _, item := range m.items {
+		if item.Status != StatusPending && item.Status != StatusDownloading {
+			continue
+		}
+		tmpFile, _ := downloadFilePaths(dlDir, item.SetID, item.Artist, item.Title)
+		activeTmp[filepath.Base(tmpFile)] = struct{}{}
+	}
+	m.mu.RUnlock()
+
+	protected := map[string]struct{}{
+		"queue.json":     {},
+		"queue.json.tmp": {},
+	}
+	if m.statePath != "" {
+		base := filepath.Base(m.statePath)
+		protected[base] = struct{}{}
+		protected[base+".tmp"] = struct{}{}
+	}
+
+	var res ClearDownloadsFolderResult
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if _, skip := protected[name]; skip {
+			continue
+		}
+		lower := strings.ToLower(name)
+		if strings.HasSuffix(lower, ".tmp") {
+			if _, active := activeTmp[name]; active {
+				continue
+			}
+		} else if !strings.HasSuffix(lower, ".osz") {
+			continue
+		}
+
+		var size int64
+		if info, infoErr := entry.Info(); infoErr == nil {
+			size = info.Size()
+		}
+		if rmErr := os.Remove(filepath.Join(dlDir, name)); rmErr != nil {
+			if os.IsNotExist(rmErr) {
+				continue
+			}
+			return res, rmErr
+		}
+		res.RemovedFiles++
+		res.FreedBytes += size
+	}
+
+	m.mu.Lock()
+	changed := false
+	for _, item := range m.items {
+		if item.SavedPath == "" {
+			continue
+		}
+		if _, statErr := os.Stat(item.SavedPath); os.IsNotExist(statErr) {
+			item.SavedPath = ""
+			changed = true
+		}
+	}
+	m.mu.Unlock()
+
+	if changed {
+		m.persist()
+	}
+	return res, nil
 }
 
 // ClearCompleted removes finished items and persists the empty state.
@@ -726,18 +844,49 @@ func (m *Manager) persist() {
 
 	data, err := json.MarshalIndent(queueState{Version: queueStateVersion, Items: items}, "", "  ")
 	if err != nil {
+		log.Printf("downloader: marshal queue state: %v", err)
 		return
 	}
 	if err := os.MkdirAll(filepath.Dir(m.statePath), 0755); err != nil {
+		log.Printf("downloader: create state dir: %v", err)
 		return
 	}
 	tmpPath := m.statePath + ".tmp"
-	if err := os.WriteFile(tmpPath, data, 0644); err != nil {
+	if err := writeSyncedFile(tmpPath, data); err != nil {
+		log.Printf("downloader: write queue temp state: %v", err)
 		return
 	}
-	if err := os.Rename(tmpPath, m.statePath); err != nil {
-		_ = os.Remove(tmpPath)
+
+	var renameErr error
+	for attempt := 0; attempt < 3; attempt++ {
+		renameErr = os.Rename(tmpPath, m.statePath)
+		if renameErr == nil {
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
 	}
+
+	if writeErr := writeSyncedFile(m.statePath, data); writeErr != nil {
+		log.Printf("downloader: persist queue state (%v / %v)", renameErr, writeErr)
+		return
+	}
+	_ = os.Remove(tmpPath)
+}
+
+func writeSyncedFile(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 func copyAndDelete(src, dst string) error {

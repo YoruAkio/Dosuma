@@ -876,3 +876,80 @@ func TestDiscoverCacheAndExplicitSearch(t *testing.T) {
 
 	assertDiscoverClean(t, tt)
 }
+
+func TestDiscoverCachePersistsAcrossRemount(t *testing.T) {
+	a := newDiscoverTestApp(t)
+	var calls atomic.Int32
+	stub := newDiscoverSearchStub(func(api.SearchFilter) (api.SearchResult, error) {
+		calls.Add(1)
+		return api.SearchResult{Beatmaps: []api.Beatmapset{discoverTestSet(1, "Cached Song")}}, nil
+	})
+	a.searchFn = stub.search
+
+	tt1 := mountDiscover(t, a)
+	stub.next(t)
+	stub.finish(t, tt1)
+	if !tt1.HasText("Cached Song") {
+		t.Fatalf("initial song missing: %q", tt1.Texts())
+	}
+	tt1.Close()
+
+	tt2 := mountDiscover(t, a)
+	tt2.Frame()
+	stub.assertNoCall(t)
+	if tt2.HasText("Fetching beatmaps from mirrors...") {
+		t.Errorf("remount showed loading placeholder despite cached result: %q", tt2.Texts())
+	}
+	if !tt2.HasText("Cached Song") {
+		t.Errorf("remount did not render cached song: %q", tt2.Texts())
+	}
+	if got := calls.Load(); got != 1 {
+		t.Errorf("remount triggered %d total calls, want 1", got)
+	}
+
+	assertDiscoverClean(t, tt2)
+}
+
+func TestDiscoverCacheLRUAndTTL(t *testing.T) {
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	cache := newDiscoverCache(2, 5*time.Minute)
+	cache.now = func() time.Time { return now }
+
+	cache.put("a", discoverCacheEntry{items: []api.Beatmapset{discoverTestSet(1, "A")}, page: 1})
+	now = now.Add(time.Minute)
+	cache.put("b", discoverCacheEntry{items: []api.Beatmapset{discoverTestSet(2, "B")}, page: 1})
+
+	// touch "a" so "b" becomes least recently used
+	entry, ok := cache.get("a")
+	if !ok || len(entry.items) != 1 || entry.items[0].Title != "A" {
+		t.Fatalf("expected cached entry a, got ok=%v entry=%+v", ok, entry)
+	}
+	// mutating returned slice must not mutate cached copy
+	entry.items[0].Title = "Mutated"
+	entryAgain, ok := cache.get("a")
+	if !ok || entryAgain.items[0].Title != "A" {
+		t.Fatalf("cache entry was not isolated by clone: %+v", entryAgain)
+	}
+
+	// inserting "c" must evict "b", keeping "a"
+	now = now.Add(time.Minute)
+	cache.put("c", discoverCacheEntry{items: []api.Beatmapset{discoverTestSet(3, "C")}, page: 1})
+	if _, ok := cache.get("b"); ok {
+		t.Error("expected least recently used entry b to be evicted")
+	}
+	if _, ok := cache.get("a"); !ok {
+		t.Error("expected touched entry a to remain in cache")
+	}
+
+	// put on existing key "a" refreshes its timestamp and recency
+	now = now.Add(2 * time.Minute)
+	cache.put("a", discoverCacheEntry{items: []api.Beatmapset{discoverTestSet(1, "A2")}, page: 1})
+	now = now.Add(3 * time.Minute) // total 5m since "c" was put (c expired), 3m since "a" refreshed (a valid)
+	if _, ok := cache.get("c"); ok {
+		t.Error("expected entry c to expire after TTL")
+	}
+	refreshed, ok := cache.get("a")
+	if !ok || refreshed.items[0].Title != "A2" {
+		t.Errorf("expected refreshed entry a to remain valid, got ok=%v entry=%+v", ok, refreshed)
+	}
+}

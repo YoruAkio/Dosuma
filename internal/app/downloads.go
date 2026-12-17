@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"math"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,6 +25,7 @@ const (
 )
 
 func (a *App) downloadsView() {
+	c := ui.Current()
 	tab := ui.NewSignal(downloadsTabAll)
 	shown := ui.NewMemoFunc(func() []int {
 		return filterDownloadIDs(a.downloads.Get(), tab.Get())
@@ -85,7 +87,7 @@ func (a *App) downloadsView() {
 
 		ui.Divider()
 
-		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 			ui.Show(func() bool {
 				return len(shown.Get()) == 0
 			}, func() {
@@ -101,9 +103,24 @@ func (a *App) downloadsView() {
 					ui.Text(downloadsEmptyText).Style(s.FontSize(14))
 				})
 			}, func() {
-				ui.Column().Style(s.Gap(12), s.Padding(0, 0, 4, 0)).Children(func() {
+				ui.Box().Style(
+					s.Width(s.Fill),
+					s.Gap(14),
+					s.Padding(0, 4, 16, 0),
+					s.Columns(func() s.TrackList {
+						width := c.Size().Get().Width
+						switch {
+						case width >= 1400:
+							return s.Repeat(3, s.Fr(1))
+						case width >= 680:
+							return s.Repeat(2, s.Fr(1))
+						default:
+							return s.Repeat(1, s.Fr(1))
+						}
+					}),
+				).Children(func() {
 					ui.For(shown, func(id int) int { return id }, func(id int) {
-						a.downloadRow(id)
+						a.downloadCard(id)
 					})
 				})
 			})
@@ -142,7 +159,7 @@ func downloadsTabButton(tab *ui.Signal[string], key string, label func() string)
 	button.AccessSelected(selected)
 }
 
-func (a *App) downloadRow(id int) {
+func (a *App) downloadCard(id int) {
 	item, ok := a.downloadByIDPeek(id)
 	if !ok {
 		return
@@ -150,246 +167,366 @@ func (a *App) downloadRow(id int) {
 
 	ui.Row().Style(
 		s.Width(s.Fill),
-		s.Padding(16),
-		s.Gap(16),
-		s.Align(s.Center),
+		s.Height(114),
+		s.MinWidth(0),
+		s.Align(s.Stretch),
 		s.Background(s.Palette.Surface),
 		s.Radius(16),
+		s.Overflow(s.Clip),
+		s.Hover(s.Background(s.Palette.SurfaceHover)),
 	).Children(func() {
 		downloadCover(item)
 
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
-			ui.Text(func() string {
-				return a.downloadByID(id).Title
-			}).Style(
-				s.FontSize(14),
-				s.FontWeight(s.Semibold),
-				s.SingleLine(true),
-			)
+		ui.Column().Style(
+			s.Grow(1),
+			s.MinWidth(0),
+			s.Padding(12, 14, 10, 14),
+			s.Justify(s.SpaceBetween),
+			s.Gap(6),
+		).Children(func() {
+			ui.Column().Style(s.Gap(2), s.MinWidth(0)).Children(func() {
+				ui.Text(func() string {
+					return a.downloadByID(id).Title
+				}).Style(
+					s.FontSize(14),
+					s.FontWeight(s.Bold),
+					s.SingleLine(true),
+					s.TextColor(s.Palette.Text),
+				).Tooltip(func() string {
+					return a.downloadByID(id).Title
+				})
 
-			ui.Text(func() string {
-				current := a.downloadByID(id)
-				return current.Artist + " • " + current.Creator
-			}).Style(
-				s.FontSize(12),
-				s.TextColor(s.Palette.TextMuted),
-				s.SingleLine(true),
-			)
+				ui.Text(func() string {
+					current := a.downloadByID(id)
+					return current.Artist + " • " + current.Creator
+				}).Style(
+					s.FontSize(12),
+					s.TextColor(s.Palette.TextMuted),
+					s.SingleLine(true),
+				)
 
-			progress := ui.Column().Style(s.Gap(4), s.Padding(4, 0, 0, 0))
-			progress.Hidden(func() bool {
-				return !isActiveDownload(a.downloadByID(id).Status)
-			})
-			progress.Children(func() {
-				ui.ProgressBar(func() float64 {
-					progress := a.downloadByID(id).Progress / 100
-					return math.Max(0, math.Min(1, progress))
-				}).Label("Download progress")
+				progress := ui.Column().Style(s.Gap(3), s.Padding(4, 0, 0, 0))
+				progress.Hidden(func() bool {
+					return !isActiveDownload(a.downloadByID(id).Status)
+				})
+				progress.Children(func() {
+					ui.ProgressBar(func() float64 {
+						progress := a.downloadByID(id).Progress / 100
+						return math.Max(0, math.Min(1, progress))
+					}).Label("Download progress")
 
-				ui.Row().Style(
-					s.Justify(s.SpaceBetween),
-					s.Gap(12),
-				).Children(func() {
-					ui.Text(func() string {
-						return formatDownloadProgress(a.downloadByID(id))
-					}).Style(
-						s.FontSize(11),
-						s.TextColor(s.Palette.TextMuted),
-						s.SingleLine(true),
-					)
+					ui.Row().Style(
+						s.Justify(s.SpaceBetween),
+						s.Gap(8),
+					).Children(func() {
+						ui.Text(func() string {
+							return formatDownloadProgress(a.downloadByID(id))
+						}).Style(
+							s.FontSize(10),
+							s.TextColor(s.Palette.TextMuted),
+							s.SingleLine(true),
+						)
 
-					ui.Text(func() string {
-						return formatDownloadSpeed(a.downloadByID(id).SpeedBytes)
-					}).Style(
-						s.FontSize(11),
-						s.FontWeight(s.Medium),
-						s.TextColor(s.Palette.Success),
-					)
+						ui.Text(func() string {
+							return formatDownloadSpeed(a.downloadByID(id).SpeedBytes)
+						}).Style(
+							s.FontSize(10),
+							s.FontWeight(s.Medium),
+							s.TextColor(s.Palette.Success),
+							s.NoWrap(true),
+						)
+					})
+				})
+
+				failed := ui.Text(func() string {
+					current := a.downloadByID(id)
+					if current.Error != "" {
+						return current.Error
+					}
+					return downloadFailedMessage
+				})
+				failed.Style(
+					s.FontSize(11),
+					s.TextColor(s.Palette.Danger),
+					s.SingleLine(true),
+				).Tooltip(func() string {
+					current := a.downloadByID(id)
+					if current.Error != "" {
+						return current.Error
+					}
+					return downloadFailedMessage
+				})
+				failed.Hidden(func() bool {
+					return a.downloadByID(id).Status != downloader.StatusFailed
+				})
+
+				saved := ui.Text(func() string {
+					path := a.downloadByID(id).SavedPath
+					if path == "" {
+						return ""
+					}
+					return filepath.Base(path)
+				})
+				saved.Style(
+					s.FontSize(11),
+					s.TextColor(s.Palette.TextMuted),
+					s.Opacity(0.75),
+					s.SingleLine(true),
+				).Tooltip(func() string {
+					return a.downloadByID(id).SavedPath
+				})
+				saved.Hidden(func() bool {
+					current := a.downloadByID(id)
+					return current.Status != downloader.StatusCompleted || current.SavedPath == ""
+				})
+
+				cleared := ui.Text("Archive cleared from disk")
+				cleared.Style(
+					s.FontSize(11),
+					s.TextColor(s.Palette.TextMuted),
+					s.Opacity(0.6),
+					s.SingleLine(true),
+				)
+				cleared.Hidden(func() bool {
+					current := a.downloadByID(id)
+					return current.Status != downloader.StatusCompleted || current.SavedPath != ""
 				})
 			})
 
-			failed := ui.Text(func() string {
-				current := a.downloadByID(id)
-				if current.Error != "" {
-					return current.Error
-				}
-				return downloadFailedMessage
-			})
-			failed.Style(
-				s.FontSize(12),
-				s.TextColor(s.Palette.Danger),
-				s.SingleLine(true),
-			)
-			failed.Hidden(func() bool {
-				return a.downloadByID(id).Status != downloader.StatusFailed
-			})
+			ui.Row().Style(
+				s.Width(s.Fill),
+				s.Align(s.Center),
+				s.Justify(s.SpaceBetween),
+				s.Gap(8),
+			).Children(func() {
+				ui.Row().Style(
+					s.Height(22),
+					s.Padding(0, 9),
+					s.Gap(6),
+					s.Radius(999),
+					s.Align(s.Center),
+					s.NoShrink(true),
+					s.Dynamic(func() s.Attr {
+						p := a.palette()
+						var bg s.Color
+						switch a.downloadByID(id).Status {
+						case downloader.StatusCompleted:
+							bg = p.Success.Alpha(0.16)
+						case downloader.StatusDownloading:
+							bg = s.Hex("#38bdf8").Alpha(0.16)
+						case downloader.StatusPending:
+							bg = s.Hex("#eab308").Alpha(0.16)
+						case downloader.StatusFailed:
+							bg = p.Destructive.Alpha(0.16)
+						default:
+							bg = p.Secondary
+						}
+						return s.Background(bg)
+					}),
+				).Children(func() {
+					ui.Box().Style(
+						s.Width(6),
+						s.Height(6),
+						s.Radius(999),
+						s.NoShrink(true),
+						s.Dynamic(func() s.Attr {
+							p := a.palette()
+							var dot s.Color
+							switch a.downloadByID(id).Status {
+							case downloader.StatusCompleted:
+								dot = p.Success
+							case downloader.StatusDownloading:
+								dot = s.Hex("#38bdf8")
+							case downloader.StatusPending:
+								dot = s.Hex("#eab308")
+							case downloader.StatusFailed:
+								dot = p.Destructive
+							default:
+								dot = p.MutedForeground
+							}
+							return s.Background(dot)
+						}),
+					)
+					ui.Text(func() string {
+						return downloadStatusLabel(a.downloadByID(id).Status)
+					}).Style(
+						s.FontSize(11),
+						s.FontWeight(s.Semibold),
+						s.TextColor(s.Palette.Text),
+						s.SingleLine(true),
+					)
+				})
 
-			saved := ui.Text(func() string {
-				return "Saved: " + a.downloadByID(id).SavedPath
-			})
-			saved.Style(
-				s.FontSize(11),
-				s.Font("monospace"),
-				s.TextColor(s.Palette.TextMuted),
-				s.SingleLine(true),
-			)
-			saved.Hidden(func() bool {
-				current := a.downloadByID(id)
-				return current.Status != downloader.StatusCompleted || current.SavedPath == ""
-			})
-		})
+				ui.Row().Style(
+					s.Gap(6),
+					s.Align(s.Center),
+					s.NoShrink(true),
+				).Children(func() {
+					cancel := ui.Button("").Label("Cancel").Tooltip("Cancel download").OnClick(func() {
+						a.cancelDownload(id)
+					})
+					cancel.Style(
+						s.Width(30),
+						s.Height(30),
+						s.Padding(0),
+						s.Radius(8),
+						s.BorderWidth(0),
+						s.Align(s.Center),
+						s.Justify(s.Center),
+						s.Background(s.Palette.SurfacePressed),
+						s.TextColor(s.Palette.TextMuted),
+						s.Hover(s.Background(s.Palette.Danger), s.TextColor(s.Hex("#ffffff"))),
+					)
+					cancel.Children(func() {
+						ui.Icon(svgIcon("x")).Style(s.Width(14), s.Height(14))
+					})
+					cancel.Hidden(func() bool {
+						return !isActiveDownload(a.downloadByID(id).Status)
+					})
 
-		ui.Row().Style(
-			s.Gap(12),
-			s.Align(s.Center),
-			s.NoShrink(true),
-		).Children(func() {
-			status := ui.Badge(func() string {
-				return string(a.downloadByID(id).Status)
-			})
-			status.Style(
-				s.Padding(2, 9),
-				s.Radius(999),
-				s.FontSize(11),
-				s.FontWeight(s.Medium),
-				s.SingleLine(true),
-				s.Dynamic(func() s.Attr {
-					switch a.downloadByID(id).Status {
-					case downloader.StatusCompleted:
-						return s.Of(
-							s.Background(s.Palette.Accent),
-							s.TextColor(s.Palette.AccentText),
-						)
-					case downloader.StatusFailed:
-						return s.Of(
-							s.Background(s.Palette.Danger),
-							s.TextColor(s.Hex("#ffffff")),
-						)
-					default:
-						return s.Of(
-							s.Background(s.Palette.SurfaceHover),
-							s.TextColor(s.Palette.TextMuted),
-						)
-					}
-				}),
-			)
+					importButton := ui.Button("").Label("Import to osu!").Tooltip("Import to osu!").OnClick(func() {
+						a.importDownload(id)
+					})
+					importButton.Style(
+						s.Width(30),
+						s.Height(30),
+						s.Padding(0),
+						s.Radius(8),
+						s.BorderWidth(0),
+						s.Align(s.Center),
+						s.Justify(s.Center),
+						s.Background(s.Palette.SurfacePressed),
+						s.TextColor(s.Palette.Text),
+						s.Hover(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText)),
+					)
+					importButton.Children(func() {
+						ui.Icon(svgIcon("gamepad")).Style(s.Width(15), s.Height(15))
+					})
+					importButton.Hidden(func() bool {
+						current := a.downloadByID(id)
+						return current.Status != downloader.StatusCompleted || current.SavedPath == ""
+					})
 
-			cancel := ui.Button("Cancel").OnClick(func() {
-				a.cancelDownload(id)
-			})
-			cancel.Style(
-				s.Height(32),
-				s.Padding(0, 12),
-				s.Radius(12),
-				s.FontSize(12),
-				s.BorderWidth(0),
-				s.Background(s.Palette.SurfaceHover),
-				s.Hover(s.Background(s.Palette.SurfacePressed)),
-			)
-			cancel.Hidden(func() bool {
-				return !isActiveDownload(a.downloadByID(id).Status)
-			})
-
-			importButton := ui.PrimaryButton("").Label("Import to osu!").OnClick(func() {
-				a.importDownload(id)
-			})
-			importButton.Style(
-				s.Height(32),
-				s.Padding(0, 14),
-				s.Radius(12),
-				s.FontSize(12),
-				s.FontWeight(s.Medium),
-				s.Gap(6),
-			)
-			importButton.Children(func() {
-				ui.Icon(svgIcon("gamepad")).Style(s.Width(14), s.Height(14))
-				ui.Text("Import to osu!").Style(s.NoWrap(true))
-			})
-			importButton.Hidden(func() bool {
-				return a.downloadByID(id).Status != downloader.StatusCompleted
-			})
-
-			retry := ui.Button("").Label("Retry").OnClick(func() {
-				if current, found := a.downloadByIDPeek(id); found {
-					a.retryDownload(current)
-				}
-			})
-			retry.Style(
-				s.Height(32),
-				s.Padding(0, 12),
-				s.Radius(12),
-				s.FontSize(12),
-				s.Gap(6),
-				s.BorderWidth(0),
-				s.Background(s.Palette.SurfaceHover),
-				s.Hover(s.Background(s.Palette.SurfacePressed)),
-			)
-			retry.Children(func() {
-				ui.Icon(svgIcon("refresh")).Style(s.Width(13), s.Height(13))
-				ui.Text("Retry").Style(s.NoWrap(true))
-			})
-			retry.Hidden(func() bool {
-				status := a.downloadByID(id).Status
-				return status != downloader.StatusFailed && status != downloader.StatusCancelled
+					retry := ui.Button("").Label("Retry").Tooltip("Retry download").OnClick(func() {
+						if current, found := a.downloadByIDPeek(id); found {
+							a.retryDownload(current)
+						}
+					})
+					retry.Style(
+						s.Width(30),
+						s.Height(30),
+						s.Padding(0),
+						s.Radius(8),
+						s.BorderWidth(0),
+						s.Align(s.Center),
+						s.Justify(s.Center),
+						s.Background(s.Palette.SurfacePressed),
+						s.TextColor(s.Palette.TextMuted),
+						s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
+					)
+					retry.Children(func() {
+						ui.Icon(svgIcon("refresh")).Style(s.Width(14), s.Height(14))
+					})
+					retry.Hidden(func() bool {
+						current := a.downloadByID(id)
+						return current.Status != downloader.StatusFailed &&
+							current.Status != downloader.StatusCancelled &&
+							!(current.Status == downloader.StatusCompleted && current.SavedPath == "")
+					})
+				})
 			})
 		})
 	})
 }
 
+func downloadStatusLabel(status downloader.DownloadStatus) string {
+	switch status {
+	case downloader.StatusCompleted:
+		return "Completed"
+	case downloader.StatusDownloading:
+		return "Downloading"
+	case downloader.StatusPending:
+		return "Pending"
+	case downloader.StatusFailed:
+		return "Failed"
+	case downloader.StatusCancelled:
+		return "Cancelled"
+	default:
+		if status == "" {
+			return "Pending"
+		}
+		return string(status)
+	}
+}
+
+func beatmapCoverURLs(coverURL string, setID int) []string {
+	trimmed := strings.TrimSpace(coverURL)
+	if trimmed == "" {
+		return nil
+	}
+	urls := make([]string, 0, 3)
+	add := func(u string) {
+		if u == "" || slices.Contains(urls, u) {
+			return
+		}
+		urls = append(urls, u)
+	}
+	add(trimmed)
+	if cardURL := strings.Replace(trimmed, "/covers/list.jpg", "/covers/card.jpg", 1); cardURL != trimmed {
+		add(cardURL)
+	}
+	if setID > 0 {
+		add(fmt.Sprintf("https://b.ppy.sh/thumb/%dl.jpg", setID))
+	}
+	return urls
+}
+
+func renderBeatmapCover(coverURL string, setID int, maxSide int, placeholder func()) {
+	urls := beatmapCoverURLs(coverURL, setID)
+	if len(urls) == 0 {
+		placeholder()
+		return
+	}
+	sources := make([]ui.Reader[ui.ImageSource], len(urls))
+	for i, u := range urls {
+		sources[i] = netimage.Load(u, netimage.Options{MaxSide: maxSide})
+	}
+	best := func() ui.ImageSource {
+		for _, src := range sources {
+			if img := src.Get(); img != nil {
+				return img
+			}
+		}
+		return nil
+	}
+	ui.Show(func() bool {
+		return best() != nil
+	}, func() {
+		ui.Image(best).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill))
+	}, placeholder)
+}
+
 func downloadCover(item downloader.DownloadItem) {
 	box := ui.Box().Style(
-		s.Width(56),
-		s.Height(56),
-		s.Radius(12),
+		s.Width(116),
+		s.Height(s.Fill),
+		s.MinHeight(114),
+		s.Shrink(0),
 		s.Overflow(s.Clip),
-		s.Background(s.Palette.Surface),
+		s.Background(s.Palette.SurfaceHover),
 		s.Align(s.Center),
 		s.Justify(s.Center),
-		s.NoShrink(true),
 	)
 	box.Label("Beatmap cover")
 	box.Children(func() {
-		url := strings.TrimSpace(item.CoverURL)
-		if url == "" {
-			downloadCoverPlaceholder()
-			return
-		}
-
-		cardURL := strings.Replace(url, "/covers/list.jpg", "/covers/card.jpg", 1)
-		if cardURL == url {
-			netimage.Image(url, netimage.Options{MaxSide: 168}).Style(
-				s.Width(s.Fill),
-				s.Height(s.Fill),
-			)
-			return
-		}
-
-		list := netimage.Load(url, netimage.Options{MaxSide: 168})
-		card := netimage.Load(cardURL, netimage.Options{MaxSide: 168})
-		ui.Show(func() bool {
-			return list.Get() != nil
-		}, func() {
-			ui.Image(func() ui.ImageSource {
-				return list.Get()
-			}).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill))
-		}, func() {
-			ui.Show(func() bool {
-				return card.Get() != nil
-			}, func() {
-				ui.Image(func() ui.ImageSource {
-					return card.Get()
-				}).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill))
-			}, func() {
-				downloadCoverPlaceholder()
-			})
-		})
+		renderBeatmapCover(item.CoverURL, item.SetID, 168, downloadCoverPlaceholder)
 	})
 }
 
 func downloadCoverPlaceholder() {
 	ui.Icon(svgIcon("music")).Style(
-		s.Width(22),
-		s.Height(22),
+		s.Width(24),
+		s.Height(24),
 		s.TextColor(s.Palette.TextMuted),
 	)
 }

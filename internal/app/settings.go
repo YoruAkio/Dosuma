@@ -130,18 +130,9 @@ func (a *App) settingsGeneralTab() {
 		})
 	})
 
-	ui.Row().Style(
-		s.Width(s.Fill),
-		s.Padding(14, 18),
-		s.Align(s.Center),
-		s.Gap(16),
-		s.Background(s.Palette.Surface),
-		s.Radius(14),
-	).Children(func() {
-		ui.Text("Restore all settings to their defaults.").
-			Style(s.Grow(1), s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-		ui.Button("Reset Preferences").
-			OnClick(func() { a.resetSettings() }).
+	settingsSecondaryButton := func(label string, onClick func()) {
+		ui.Button(label).
+			OnClick(onClick).
 			Style(
 				s.Height(32),
 				s.Padding(0, 14),
@@ -151,8 +142,31 @@ func (a *App) settingsGeneralTab() {
 				s.TextColor(s.Palette.Text),
 				s.FontSize(12),
 				s.FontWeight(s.Medium),
+				s.NoShrink(true),
 				s.Hover(s.Background(s.Palette.SurfacePressed)),
 			)
+	}
+
+	ui.Column().Style(
+		s.Width(s.Fill),
+		s.Padding(16, 18),
+		s.Gap(14),
+		s.Background(s.Palette.Surface),
+		s.Radius(14),
+	).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(16)).Children(func() {
+			ui.Text("Delete downloaded .osz files from the Dosuma downloads folder.").
+				Style(s.Grow(1), s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			settingsSecondaryButton("Clear Downloads Folder", func() { a.clearDownloadsFolder() })
+		})
+
+		ui.Divider()
+
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(16)).Children(func() {
+			ui.Text("Restore all settings to their defaults.").
+				Style(s.Grow(1), s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			settingsSecondaryButton("Reset Preferences", func() { a.resetSettings() })
+		})
 	})
 }
 

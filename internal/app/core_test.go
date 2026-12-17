@@ -265,9 +265,10 @@ func TestCoreNewDefaultsAndHooks(t *testing.T) {
 		"schemeDefaultFn":    a.schemeDefaultFn,
 		"openDefaultAppsFn":  a.openDefaultAppsFn,
 		"checkUpdatesFn":     a.checkUpdatesFn,
-		"enqueueFn":          a.enqueueFn,
-		"cancelFn":           a.cancelFn,
-		"clearCompletedFn":   a.clearCompletedFn,
+		"enqueueFn":              a.enqueueFn,
+		"cancelFn":               a.cancelFn,
+		"clearCompletedFn":       a.clearCompletedFn,
+		"clearDownloadsFolderFn": a.clearDownloadsFolderFn,
 	} {
 		if fn == nil {
 			t.Errorf("%s hook is nil", name)
@@ -280,6 +281,7 @@ func TestCoreNewDefaultsAndHooks(t *testing.T) {
 	a.handleDownload(api.Beatmapset{ID: 1}, false)
 	a.cancelDownload(1)
 	a.clearCompleted()
+	a.clearDownloadsFolder()
 	a.importDownload(1)
 	a.refreshDownloads()
 	if a.cancelFn(1) {

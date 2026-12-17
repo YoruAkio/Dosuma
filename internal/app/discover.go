@@ -7,19 +7,20 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/netimage"
 
 	"dosuma/internal/api"
 	"dosuma/internal/downloader"
 )
 
 const (
-	discoverMaxCacheEntries = 30
+	discoverMaxCacheEntries = 50
+	discoverCacheTTL        = 10 * time.Minute
 	discoverSearchDebounce  = 250 * time.Millisecond
 	discoverLoadMoreGuard   = 4
 )
@@ -326,9 +327,86 @@ func discoverActiveFilterCount(f discoverFilterValues) int {
 }
 
 type discoverCacheEntry struct {
-	items   []api.Beatmapset
-	page    int
-	hasMore bool
+	items     []api.Beatmapset
+	page      int
+	hasMore   bool
+	fetchedAt time.Time
+}
+
+type discoverCache struct {
+	mu         sync.Mutex
+	maxEntries int
+	ttl        time.Duration
+	now        func() time.Time
+	entries    map[string]discoverCacheEntry
+	order      []string
+}
+
+func newDiscoverCache(maxEntries int, ttl time.Duration) *discoverCache {
+	if maxEntries <= 0 {
+		maxEntries = discoverMaxCacheEntries
+	}
+	return &discoverCache{
+		maxEntries: maxEntries,
+		ttl:        ttl,
+		now:        time.Now,
+		entries:    make(map[string]discoverCacheEntry, maxEntries),
+		order:      make([]string, 0, maxEntries),
+	}
+}
+
+func (c *discoverCache) get(key string) (discoverCacheEntry, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	entry, ok := c.entries[key]
+	if !ok {
+		return discoverCacheEntry{}, false
+	}
+	if c.ttl > 0 && c.now().Sub(entry.fetchedAt) >= c.ttl {
+		delete(c.entries, key)
+		c.removeOrder(key)
+		return discoverCacheEntry{}, false
+	}
+	c.touchOrder(key)
+	entry.items = slices.Clone(entry.items)
+	return entry, true
+}
+
+func (c *discoverCache) put(key string, entry discoverCacheEntry) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if entry.fetchedAt.IsZero() {
+		entry.fetchedAt = c.now()
+	}
+	entry.items = slices.Clone(entry.items)
+	if _, ok := c.entries[key]; ok {
+		c.entries[key] = entry
+		c.touchOrder(key)
+		return
+	}
+	if len(c.order) >= c.maxEntries {
+		oldest := c.order[0]
+		c.order = c.order[1:]
+		delete(c.entries, oldest)
+	}
+	c.order = append(c.order, key)
+	c.entries[key] = entry
+}
+
+func (c *discoverCache) removeOrder(key string) {
+	for i, k := range c.order {
+		if k == key {
+			c.order = append(c.order[:i], c.order[i+1:]...)
+			return
+		}
+	}
+}
+
+func (c *discoverCache) touchOrder(key string) {
+	c.removeOrder(key)
+	c.order = append(c.order, key)
 }
 
 // discoverCacheKey serializes the search parameters without the page.
@@ -491,11 +569,27 @@ func discoverStatusColors(status string) discoverStatusStyle {
 func (a *App) discoverView() {
 	c := ui.Current()
 	filter := newDiscoverFilterState()
+	cache := a.discoverCache
+	if cache == nil {
+		cache = newDiscoverCache(discoverMaxCacheEntries, discoverCacheTTL)
+		a.discoverCache = cache
+	}
 
-	beatmaps := ui.NewSignalFunc([]api.Beatmapset(nil), discoverBeatmapsEqual)
-	loading := ui.NewSignal(true)
+	initialTarget := filter.params()
+	initialEntry, hasInitialCache := cache.get(discoverCacheKey(initialTarget))
+	var initialItems []api.Beatmapset
+	initialHasMore := false
+	page := 1
+	if hasInitialCache {
+		initialItems = initialEntry.items
+		initialHasMore = initialEntry.hasMore
+		page = initialEntry.page
+	}
+
+	beatmaps := ui.NewSignalFunc(initialItems, discoverBeatmapsEqual)
+	loading := ui.NewSignal(!hasInitialCache)
 	loadingMore := ui.NewSignal(false)
-	hasMore := ui.NewSignal(false)
+	hasMore := ui.NewSignal(initialHasMore)
 	showAdvanced := ui.NewSignal(false)
 
 	filterCount := ui.NewMemo(func() int {
@@ -503,26 +597,9 @@ func (a *App) discoverView() {
 	})
 
 	scrollState := ui.NewScrollState()
-	cache := make(map[string]discoverCacheEntry)
-	cacheOrder := make([]string, 0, discoverMaxCacheEntries)
-	page := 1
 	requestSeq := 0
 	var debounceCancel func()
 	var dead atomic.Bool
-
-	cachePut := func(key string, entry discoverCacheEntry) {
-		if _, ok := cache[key]; ok {
-			cache[key] = entry
-			return
-		}
-		if len(cacheOrder) >= discoverMaxCacheEntries {
-			oldest := cacheOrder[0]
-			cacheOrder = cacheOrder[1:]
-			delete(cache, oldest)
-		}
-		cacheOrder = append(cacheOrder, key)
-		cache[key] = entry
-	}
 
 	ui.OnCleanup(func() {
 		dead.Store(true)
@@ -541,7 +618,7 @@ func (a *App) discoverView() {
 		page = 1
 		hasMore.Set(res.HasMore)
 		beatmaps.Set(res.Beatmaps)
-		cachePut(discoverCacheKey(target), discoverCacheEntry{
+		cache.put(discoverCacheKey(target), discoverCacheEntry{
 			items:   res.Beatmaps,
 			page:    1,
 			hasMore: res.HasMore,
@@ -554,7 +631,7 @@ func (a *App) discoverView() {
 		scrollState.ScrollTo(0, 0)
 		key := discoverCacheKey(target)
 		if !bypassCache {
-			if entry, ok := cache[key]; ok {
+			if entry, ok := cache.get(key); ok {
 				loading.Set(false)
 				loadingMore.Set(false)
 				page = entry.page
@@ -671,7 +748,7 @@ func (a *App) discoverView() {
 					merged = append(merged, item)
 				}
 				beatmaps.Set(merged)
-				cachePut(key, discoverCacheEntry{
+				cache.put(key, discoverCacheEntry{
 					items:   merged,
 					page:    lastPage,
 					hasMore: more,
@@ -709,7 +786,6 @@ func (a *App) discoverView() {
 	toggleNoVideo := func() {
 		a.defaultNoVideo.Set(!a.defaultNoVideo.Peek())
 		a.commitSettings()
-		scheduleSearch(true)
 	}
 
 	noVideoTitle := func() string {
@@ -1200,6 +1276,9 @@ func (a *App) discoverView() {
 				int(scrollState.MaxY()),
 			}
 		}, func(cur, prev [3]int) {
+			if a.settingsOpen.Peek() || a.page.Peek() == "downloads" {
+				return
+			}
 			// maxY is still zero until the results are laid out; a list that
 			// fits has no near end to reach.
 			if cur[2] <= 0 || cur[1] > 400 {
@@ -1211,27 +1290,28 @@ func (a *App) discoverView() {
 		})
 	})
 
-	// the first search runs after the view exists; the loading placeholder is
-	// already true for the first frame.
-	initialTarget := filter.params()
-	initialSeq := 1
-	requestSeq = initialSeq
-	go func() {
-		res, err := a.searchBeatmaps(initialTarget)
-		if dead.Load() {
-			return
-		}
-		c.Post(func() {
-			if dead.Load() || initialSeq != requestSeq {
+	if !hasInitialCache {
+		// the first search runs after the view exists; the loading placeholder is
+		// already true for the first frame.
+		initialSeq := 1
+		requestSeq = initialSeq
+		go func() {
+			res, err := a.searchBeatmaps(initialTarget)
+			if dead.Load() {
 				return
 			}
-			loading.Set(false)
-			if err != nil {
-				return
-			}
-			storePageOne(initialTarget, res)
-		})
-	}()
+			c.Post(func() {
+				if dead.Load() || initialSeq != requestSeq {
+					return
+				}
+				loading.Set(false)
+				if err != nil {
+					return
+				}
+				storePageOne(initialTarget, res)
+			})
+		}()
+	}
 }
 
 // discoverFilterChip draws one advanced filter chip.
@@ -1558,27 +1638,7 @@ func (a *App) discoverCardCover(set api.Beatmapset, hovered *ui.Signal[bool]) {
 	)
 	cover.Label(set.Title)
 	cover.Children(func() {
-		url := strings.TrimSpace(set.CoverURL)
-		if url == "" {
-			discoverCoverPlaceholder()
-		} else {
-			cardURL := strings.Replace(url, "/covers/list.jpg", "/covers/card.jpg", 1)
-			if cardURL == url {
-				netimage.Image(url, netimage.Options{MaxSide: 256, Fit: ui.Cover}).Style(s.Width(s.Fill), s.Height(s.Fill))
-			} else {
-				list := netimage.Load(url, netimage.Options{MaxSide: 256})
-				card := netimage.Load(cardURL, netimage.Options{MaxSide: 256})
-				ui.Show(func() bool { return list.Get() != nil }, func() {
-					ui.Image(func() ui.ImageSource { return list.Get() }).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill))
-				}, func() {
-					ui.Show(func() bool { return card.Get() != nil }, func() {
-						ui.Image(func() ui.ImageSource { return card.Get() }).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill))
-					}, func() {
-						discoverCoverPlaceholder()
-					})
-				})
-			}
-		}
+		renderBeatmapCover(set.CoverURL, set.ID, 256, discoverCoverPlaceholder)
 
 		if set.HasVideo {
 			ui.Box().Style(

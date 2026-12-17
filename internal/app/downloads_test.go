@@ -112,7 +112,7 @@ func TestDownloadsTabsRowsAndEmptyState(t *testing.T) {
 		"5.0 MB / 10.0 MB (43%)",
 		"1.5 MB/s",
 		"Done Song",
-		"Saved: /maps/done.osz",
+		"done.osz",
 		"Broken Song",
 		"Download failed. Check network or mirror availability.",
 		"Cancelled Song",
@@ -123,7 +123,7 @@ func TestDownloadsTabsRowsAndEmptyState(t *testing.T) {
 			t.Errorf("missing %q in %q", want, tt.Texts())
 		}
 	}
-	for _, want := range []string{"completed", "failed", "cancelled", "pending", "downloading"} {
+	for _, want := range []string{"Completed", "Failed", "Cancelled", "Pending", "Downloading"} {
 		if !tt.HasExactText(want) {
 			t.Errorf("missing status badge %q in %q", want, tt.Texts())
 		}
@@ -249,7 +249,7 @@ func TestDownloadsLiveProgressKeepsRows(t *testing.T) {
 	}})
 	tt.Frame()
 
-	for _, want := range []string{"Saved: /maps/live.osz", "Import to osu!", "Completed (1)"} {
+	for _, want := range []string{"live.osz", "Import to osu!", "Completed (1)"} {
 		if !tt.HasText(want) {
 			t.Errorf("missing %q after completion: %q", want, tt.Texts())
 		}
@@ -466,4 +466,76 @@ func TestDownloadsImportAction(t *testing.T) {
 	}
 
 	assertDownloadsClean(t, tt)
+}
+
+func TestDownloadsResponsiveColumnsAndClearedArchive(t *testing.T) {
+	a := newDownloadsTestApp(t, nil)
+	a.downloads.Set([]downloader.DownloadItem{
+		{SetID: 1, Title: "Map 01", Artist: "Artist", Creator: "Mapper", Status: downloader.StatusCompleted, SavedPath: "/maps/1.osz"},
+		{SetID: 2, Title: "Map 02", Artist: "Artist", Creator: "Mapper", Status: downloader.StatusCompleted, SavedPath: "/maps/2.osz"},
+		{SetID: 3, Title: "Map 03", Artist: "Artist", Creator: "Mapper", Status: downloader.StatusCompleted},
+	})
+
+	tt := mountDownloads(t, a)
+	if !tt.HasText("Archive cleared from disk") {
+		t.Errorf("expected cleared archive notice, got %q", tt.Texts())
+	}
+	if !tt.HasText("Retry") {
+		t.Errorf("expected Retry action for cleared archive, got %q", tt.Texts())
+	}
+
+	box := func(label string) ui.Rect {
+		t.Helper()
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("no element labeled %q", label)
+		}
+		return r
+	}
+
+	// 1500 wide: three columns
+	tt.Resize(1500, 700)
+	tt.Frame()
+	one, two, three := box("Map 01"), box("Map 02"), box("Map 03")
+	if one.Y != two.Y || two.Y != three.Y || !(one.X < two.X && two.X < three.X) {
+		t.Errorf("three columns laid out at %v, %v, %v", one, two, three)
+	}
+
+	// 900 wide: two columns
+	tt.Resize(900, 700)
+	tt.Frame()
+	one, two, three = box("Map 01"), box("Map 02"), box("Map 03")
+	if one.Y != two.Y || !(one.X < two.X) || three.Y <= one.Y {
+		t.Errorf("two columns laid out at %v, %v, %v", one, two, three)
+	}
+
+	// 640 wide: one column
+	tt.Resize(640, 700)
+	tt.Frame()
+	one, two, three = box("Map 01"), box("Map 02"), box("Map 03")
+	if one.X != two.X || two.X != three.X || !(one.Y < two.Y && two.Y < three.Y) {
+		t.Errorf("one column laid out at %v, %v, %v", one, two, three)
+	}
+
+	assertDownloadsClean(t, tt)
+}
+
+func TestBeatmapCoverURLs(t *testing.T) {
+	if got := beatmapCoverURLs("", 150945); got != nil {
+		t.Errorf("empty cover URL returned %v, want nil", got)
+	}
+	got := beatmapCoverURLs("https://assets.ppy.sh/beatmaps/150945/covers/list.jpg", 150945)
+	want := []string{
+		"https://assets.ppy.sh/beatmaps/150945/covers/list.jpg",
+		"https://assets.ppy.sh/beatmaps/150945/covers/card.jpg",
+		"https://b.ppy.sh/thumb/150945l.jpg",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("beatmapCoverURLs = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("got[%d] = %q, want %q", i, got[i], want[i])
+		}
+	}
 }

@@ -822,7 +822,7 @@ func GetBeatmapsetByID(setID int) (Beatmapset, error) {
 		if err == nil && resp.StatusCode == http.StatusOK {
 			defer resp.Body.Close()
 			var raw rawCatboySet
-			if err := json.NewDecoder(resp.Body).Decode(&raw); err == nil {
+			if err := json.NewDecoder(resp.Body).Decode(&raw); err == nil && raw.ID > 0 {
 				var diffs []BeatmapDifficulty
 				for _, b := range raw.Beatmaps {
 					diffs = append(diffs, BeatmapDifficulty{

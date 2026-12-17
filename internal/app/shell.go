@@ -433,6 +433,10 @@ func (a *App) shellWindowButton(label string, icon func() *ui.SVG, onClick func(
 
 // shellContent holds the current page and clips it to a rounded top-left corner.
 func (a *App) shellContent() {
+	discoverHidden := func() bool {
+		return a.settingsOpen.Get() || a.page.Get() == "downloads"
+	}
+
 	ui.Box().Style(
 		s.Grow(1),
 		s.MinWidth(0),
@@ -441,19 +445,29 @@ func (a *App) shellContent() {
 		s.Overflow(s.Clip),
 		s.Background(func() s.Color { return a.palette().Background }),
 	).Children(func() {
+		ui.Box().Hidden(discoverHidden).Style(
+			s.Width(s.Fill),
+			s.Height(s.Fill),
+			s.MinWidth(0),
+			s.MinHeight(0),
+		).Children(func() {
+			a.discoverView()
+		})
+
 		ui.DynamicOn(func() string {
 			if a.settingsOpen.Get() {
 				return "settings:" + a.settingsTab.Get()
 			}
-			return a.page.Get()
+			if a.page.Get() == "downloads" {
+				return "downloads"
+			}
+			return ""
 		}, func(key string) {
 			switch {
 			case strings.HasPrefix(key, "settings:"):
 				a.settingsView()
 			case key == "downloads":
 				a.downloadsView()
-			default:
-				a.discoverView()
 			}
 		})
 	})

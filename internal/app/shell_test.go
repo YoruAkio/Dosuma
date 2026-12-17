@@ -1,6 +1,7 @@
 package app
 
 import (
+	"sync/atomic"
 	"testing"
 
 	"dosuma/internal/api"
@@ -166,6 +167,82 @@ func TestShellWindowControls(t *testing.T) {
 	}
 	if err := tt.Click("Close"); err != nil {
 		t.Fatal(err)
+	}
+
+	assertShellClean(t, tt)
+}
+
+func TestShellNavigationPreservesDiscoverStateAndCache(t *testing.T) {
+	a := newShellApp(t)
+	var calls atomic.Int32
+	stub := newDiscoverSearchStub(func(filter api.SearchFilter) (api.SearchResult, error) {
+		calls.Add(1)
+		if filter.Status == "loved" {
+			return api.SearchResult{Beatmaps: []api.Beatmapset{discoverTestSet(2, "Loved Song")}}, nil
+		}
+		return api.SearchResult{Beatmaps: []api.Beatmapset{discoverTestSet(1, "Ranked Song")}}, nil
+	})
+	a.searchFn = stub.search
+
+	tt := ui.NewTester(a.view, 960, 700)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+
+	stub.next(t)
+	stub.finish(t, tt)
+	if !tt.HasText("Ranked Song") {
+		t.Fatalf("initial discover result missing: %q", tt.Texts())
+	}
+
+	if err := tt.Click("Loved"); err != nil {
+		t.Fatal(err)
+	}
+	stub.next(t)
+	stub.finish(t, tt)
+	if !tt.HasText("Loved Song") {
+		t.Fatalf("loved discover result missing: %q", tt.Texts())
+	}
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("calls = %d, want 2", got)
+	}
+
+	if err := tt.Click("Downloads"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("Queued, active, and completed beatmap downloads.") {
+		t.Fatalf("downloads view did not appear: %q", tt.Texts())
+	}
+	if tt.HasText("Loved Song") {
+		t.Errorf("discover card still visible while on downloads: %q", tt.Texts())
+	}
+	stub.assertNoCall(t)
+
+	if err := tt.Click("Discover"); err != nil {
+		t.Fatal(err)
+	}
+	stub.assertNoCall(t)
+	if tt.HasText("Fetching beatmaps from mirrors...") {
+		t.Errorf("discover entered loading state on return: %q", tt.Texts())
+	}
+	if !tt.HasText("Loved Song") {
+		t.Errorf("discover state lost after switching back from downloads: %q", tt.Texts())
+	}
+
+	if err := tt.Click("Settings"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Appearance"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Back"); err != nil {
+		t.Fatal(err)
+	}
+	stub.assertNoCall(t)
+	if !tt.HasText("Loved Song") {
+		t.Errorf("discover state lost after returning from settings: %q", tt.Texts())
+	}
+	if got := calls.Load(); got != 2 {
+		t.Errorf("expected 2 total search calls, got %d", got)
 	}
 
 	assertShellClean(t, tt)

@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"dosuma/internal/downloader"
 	"dosuma/internal/osu"
 	"dosuma/internal/paths"
 	"dosuma/internal/settings"
@@ -90,11 +91,15 @@ func assertSettingsClean(t *testing.T, tt *ui.Tester) {
 
 func TestSettingsView(t *testing.T) {
 	a := settingsTestApp(t)
-	updates, registers, unregisters, scans, defaultApps := 0, 0, 0, 0, 0
+	updates, registers, unregisters, scans, defaultApps, clearedFolder := 0, 0, 0, 0, 0, 0
 	schemeRegistered, schemeDefault := false, false
 	a.checkUpdatesFn = func() error {
 		updates++
 		return nil
+	}
+	a.clearDownloadsFolderFn = func() (downloader.ClearDownloadsFolderResult, error) {
+		clearedFolder++
+		return downloader.ClearDownloadsFolderResult{RemovedFiles: 2, FreedBytes: 3 * 1024 * 1024}, nil
 	}
 	a.registerSchemeFn = func() error {
 		registers++
@@ -148,6 +153,8 @@ func TestSettingsView(t *testing.T) {
 		"Version",
 		"v0.5.0",
 		"Check for Updates",
+		"Delete downloaded .osz files from the Dosuma downloads folder.",
+		"Clear Downloads Folder",
 		"Restore all settings to their defaults.",
 		"Reset Preferences",
 	} {
@@ -198,6 +205,11 @@ func TestSettingsView(t *testing.T) {
 	settingsMustClick(t, tt, "Check for Updates")
 	if updates != 1 {
 		t.Fatalf("update checks = %d, want 1", updates)
+	}
+
+	settingsMustClick(t, tt, "Clear Downloads Folder")
+	if clearedFolder != 1 {
+		t.Fatalf("clear downloads folder calls = %d, want 1", clearedFolder)
 	}
 
 	// osu! clients and protocol

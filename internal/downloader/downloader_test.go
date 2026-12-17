@@ -1019,3 +1019,176 @@ func TestManagerSkipsMirrorsWithoutNoVideoSupport(t *testing.T) {
 		t.Fatalf("full-only mirror was used for a no-video request: %d requests", got)
 	}
 }
+
+func TestManagerPersistsMultipleCompletedAcrossRestart(t *testing.T) {
+	dir := t.TempDir()
+	statePath := filepath.Join(dir, "queue.json")
+	m := newTestManager(t, 2, statePath)
+
+	osz := validOszBytes(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", strconv.Itoa(len(osz)))
+		_, _ = w.Write(osz)
+	}))
+	defer srv.Close()
+	setTestMirrors(m, srv.URL)
+
+	for _, id := range []int{101, 102, 103} {
+		err := m.Enqueue(DownloadItem{
+			SetID:    id,
+			Title:    fmt.Sprintf("Map %d", id),
+			Artist:   "Artist",
+			Creator:  "Mapper",
+			CoverURL: fmt.Sprintf("https://assets.ppy.sh/beatmaps/%d/covers/list.jpg", id),
+		})
+		if err != nil {
+			t.Fatalf("enqueue %d: %v", id, err)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+
+	for _, id := range []int{101, 102, 103} {
+		setID := id
+		waitForCondition(t, 5*time.Second, fmt.Sprintf("set %d completed", setID), func() bool {
+			item, ok := m.Get(setID)
+			return ok && item.Status == StatusCompleted
+		})
+	}
+	m.Flush()
+
+	reloaded := NewManagerWithStatePath(2, statePath)
+	items := reloaded.List()
+	if len(items) != 3 {
+		t.Fatalf("reloaded %d items, want 3: %+v", len(items), items)
+	}
+	wantIDs := []int{103, 102, 101}
+	for i, wantID := range wantIDs {
+		item := items[i]
+		if item.SetID != wantID {
+			t.Errorf("items[%d].SetID = %d, want %d", i, item.SetID, wantID)
+		}
+		if item.Status != StatusCompleted || item.SavedPath == "" {
+			t.Errorf("items[%d] not completed with SavedPath: %+v", i, item)
+		}
+		wantCover := fmt.Sprintf("https://assets.ppy.sh/beatmaps/%d/covers/list.jpg", wantID)
+		if item.CoverURL != wantCover {
+			t.Errorf("items[%d].CoverURL = %q, want %q", i, item.CoverURL, wantCover)
+		}
+	}
+}
+
+func TestManagerLoadsFallbackFromTmpState(t *testing.T) {
+	dir := t.TempDir()
+	statePath := filepath.Join(dir, "queue.json")
+	if err := os.WriteFile(statePath, []byte("{corrupt"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(queueState{
+		Version: queueStateVersion,
+		Items: []DownloadItem{{
+			SetID:     77,
+			Title:     "Recovered",
+			Artist:    "Artist",
+			Status:    StatusCompleted,
+			Progress:  100,
+			SavedPath: filepath.Join(dir, "77 Artist - Recovered.osz"),
+			CreatedAt: 1000,
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(statePath+".tmp", data, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	m := NewManagerWithStatePath(1, statePath)
+	item := requireItem(t, m, 77)
+	if item.Title != "Recovered" || item.Status != StatusCompleted {
+		t.Fatalf("unexpected recovered item: %+v", item)
+	}
+}
+
+func TestClearDownloadsFolder(t *testing.T) {
+	dlDir := t.TempDir()
+	statePath := filepath.Join(dlDir, "queue.json")
+	completedPath := filepath.Join(dlDir, "10 Artist - Done.osz")
+	orphanOsz := filepath.Join(dlDir, "999 Orphan - Map.osz")
+	orphanTmp := filepath.Join(dlDir, "888 Stale - Map.tmp")
+	activeTmp, _ := downloadFilePaths(dlDir, 20, "Active", "Song")
+
+	for _, f := range []struct {
+		path string
+		size int
+	}{
+		{completedPath, 1024},
+		{orphanOsz, 2048},
+		{orphanTmp, 512},
+		{activeTmp, 256},
+	} {
+		if err := os.WriteFile(f.path, bytes.Repeat([]byte("a"), f.size), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	initialState, err := json.Marshal(queueState{
+		Version: queueStateVersion,
+		Items: []DownloadItem{
+			{
+				SetID:     10,
+				Title:     "Done",
+				Artist:    "Artist",
+				Status:    StatusCompleted,
+				Progress:  100,
+				SavedPath: completedPath,
+				CreatedAt: 1,
+			},
+			{
+				SetID:     20,
+				Title:     "Song",
+				Artist:    "Active",
+				Status:    StatusPending,
+				CreatedAt: 2,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(statePath, initialState, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	m := NewManagerWithStatePath(1, statePath)
+	m.downloadDir = dlDir
+
+	res, err := m.ClearDownloadsFolder()
+	if err != nil {
+		t.Fatalf("ClearDownloadsFolder: %v", err)
+	}
+	if res.RemovedFiles != 3 || res.FreedBytes != 1024+2048+512 {
+		t.Fatalf("unexpected result: %+v", res)
+	}
+
+	for _, gone := range []string{completedPath, orphanOsz, orphanTmp} {
+		if _, err := os.Stat(gone); !os.IsNotExist(err) {
+			t.Errorf("expected %s to be deleted, err=%v", gone, err)
+		}
+	}
+	for _, kept := range []string{statePath, activeTmp} {
+		if _, err := os.Stat(kept); err != nil {
+			t.Errorf("expected %s to be kept, err=%v", kept, err)
+		}
+	}
+
+	doneItem := requireItem(t, m, 10)
+	if doneItem.SavedPath != "" {
+		t.Errorf("expected SavedPath cleared on deleted completed item, got %q", doneItem.SavedPath)
+	}
+	persisted := readQueueState(t, statePath)
+	for _, it := range persisted.Items {
+		if it.SetID == 10 && it.SavedPath != "" {
+			t.Errorf("expected persisted SavedPath cleared, got %q", it.SavedPath)
+		}
+	}
+}
